@@ -1,12 +1,12 @@
+<p align="center">
+  <img src="docs/images/banner.png" alt="Dobby: a sign-up bot for LINE groups, sign up with one tap" width="100%">
+</p>
+
 # Dobby - LINE Bot _Dobby is FREE!_
 
 [繁體中文](README.md) | English
 
 A LINE bot that runs sign-ups for a Saturday badminton group. One tap and you're on the list — no more copy-paste sign-up chains.
-
-<p align="center">
-  <img src="docs/images/cards-overview.png" alt="Dobby's three Flex cards: sign-up status, unpaid members, payment info" width="820">
-</p>
 
 <p align="center">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white">

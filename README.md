@@ -1,12 +1,12 @@
+<p align="center">
+  <img src="docs/images/banner.png" alt="Dobby：LINE 群組的報名機器人，點一下按鈕就報名" width="100%">
+</p>
+
 # Dobby - LINE Bot _Dobby is FREE!_
 
 繁體中文 | [English](README.en.md)
 
 週六羽球團的 LINE 報名機器人。點一下按鈕就報名完成，告別文字接龍。
-
-<p align="center">
-  <img src="docs/images/cards-overview.png" alt="Dobby 的三張 Flex 卡片：報名狀態、未繳費名單、付款資訊" width="820">
-</p>
 
 <p align="center">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white">

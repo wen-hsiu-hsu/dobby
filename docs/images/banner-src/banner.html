@@ -1,0 +1,33 @@
+<!doctype html>
+<!--
+  README banner 原始檔。卡片 PNG 是從 docs/images/*-card.png 裁掉背景的去背版。
+  匯出（在此資料夾執行）：
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu --hide-scrollbars \
+    --force-device-scale-factor=2 --window-size=1280,640 --screenshot=../banner.png "file://$PWD/banner.html"
+-->
+<html><head><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1280px;height:640px;overflow:hidden}
+body{font-family:"PingFang TC","Noto Sans TC",sans-serif;color:#fff;background:#0b0b0b;position:relative}
+.card{position:absolute;border-radius:15px;box-shadow:0 30px 60px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.06)}
+.lime{color:#a3e635}
+.chip{display:inline-block;padding:8px 16px;border-radius:999px;background:#a3e635;color:#111;font-weight:700;font-size:18px;letter-spacing:.02em}
+</style><style>
+body{background:radial-gradient(ellipse 620px 520px at 0% 0%,rgba(163,230,53,.30),rgba(163,230,53,.08) 55%,transparent 80%),#060706}
+.beam{position:absolute;left:-180px;top:-200px;width:420px;height:900px;transform:rotate(-38deg);transform-origin:top center;background:linear-gradient(180deg,rgba(190,245,90,.22),rgba(163,230,53,.06) 55%,transparent 85%);filter:blur(40px)}
+.grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.022) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.022) 1px,transparent 1px);background-size:40px 40px}
+.txt{position:absolute;left:96px;top:118px;width:600px}
+h1{font-size:132px;font-weight:800;letter-spacing:-.03em;line-height:1}
+h1 span{color:#a3e635}
+p{margin-top:22px;font-size:30px;font-weight:600;line-height:1.45;color:#e5e5e5}
+.en{margin-top:12px;font-size:19px;font-weight:500;line-height:1.5;color:#9ca3af;letter-spacing:.01em}
+.sub{margin-top:26px}
+.stage{position:absolute;right:40px;top:0;width:640px;height:640px;perspective:1400px}
+.stage img{transform:rotateY(-18deg) rotateX(4deg)}
+</style></head><body><div class="beam"></div><div class="grid"></div>
+<div class="txt"><h1>Dobby<span>.</span></h1><p>LINE 群組的報名機器人<br>點一下按鈕，告別文字接龍</p><p class="en">A sign-up bot for LINE groups.<br>Sign up with one tap — no more copy-paste lists.</p><div class="sub"><span class="chip">Dobby is FREE!</span></div></div>
+<div class="stage">
+<img class="card" src="payment.png" style="width:240px;left:400px;top:150px">
+<img class="card" src="owe.png" style="width:250px;left:230px;top:110px">
+<img class="card" src="status.png" style="width:280px;left:20px;top:60px">
+</div></body></html>
