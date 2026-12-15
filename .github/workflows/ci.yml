@@ -1,0 +1,39 @@
+# push 到 main 會由 Pi 上的 pi-deployer 直接部署到正式環境（docs/overview.md），
+# 這裡在 GitHub 上跑一次跟 commit 前 hook（.claude/hooks/pre-commit-check.sh）相同的檢查，
+# 讓手動 commit、或沒經過 Claude Code 的改動也有人把關。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # 跟 Dockerfile 的 node:22-alpine 同一個大版本
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 專案慣例檢查
+        run: bash scripts/check-conventions.sh
+      - name: 型別檢查
+        run: npx tsc --noEmit
+      # logs.test.ts 有已知的偶發逾時（TODO.md「已知問題」），跟 commit 前 hook 一樣
+      # 失敗先整套重跑一次，兩次都失敗才算失敗。修好後拿掉 `|| npm run test:brief`。
+      - name: 測試
+        run: npm run test:brief || npm run test:brief
+      - name: 建置
+        run: npm run build

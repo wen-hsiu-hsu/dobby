@@ -64,7 +64,7 @@ docker compose down
 正式環境跑在自架的 Raspberry Pi 上（上面的 Docker Compose 方式不變；2026-09-26 起 Pi 上接的就是正式 LINE channel，取代原本跑在 n8n 上的正式 bot，背景見下方「從 n8n 遷移」），對外曝露跟自動部署都不是這個 repo 自己管的，而是 Pi 上兩個獨立於任何專案 repo 之外的**共用基礎設施**，之後 Pi 上新增其他專案時也共用同一套，不用每個專案各自處理一份：
 
 - **Cloudflare Tunnel**：outbound-only 連線，Pi 不用在路由器開任何 inbound port，家用（浮動）IP 不會曝光。同一個 tunnel 下用多條 Public Hostname 規則分流到 Pi 上不同的服務，dobby 分到的 hostname 導到 `localhost:<PORT>`（實際 port 看 Pi 上那份 `.env` 的 `PORT` 值，見下方）。`/webhook`、`/health`、`/logs` 三個端點都走同一個 hostname，沒有分開設定。
-- **pi-deployer**：Pi 上自架的通用 webhook 部署服務（不是 dobby 的一部分），GitHub push 新 commit 到這個 repo 時觸發自動 `git pull` + `docker compose up -d --build`，取代手動 SSH 上去部署。這代表每次 push 到 `main` 都直接上正式環境，push 前要先在本機跑過測試。
+- **pi-deployer**：Pi 上自架的通用 webhook 部署服務（不是 dobby 的一部分），GitHub push 新 commit 到這個 repo 時觸發自動 `git pull` + `docker compose up -d --build`，取代手動 SSH 上去部署。這代表每次 push 到 `main` 都直接上正式環境，push 前要先在本機跑過測試。GitHub 上的 `.github/workflows/ci.yml` 會在 PR 和 push 到 `main` 時跑慣例檢查、型別檢查、測試和建置，但 pi-deployer 不會等它的結果，CI 紅燈擋不下部署；要擋得改 pi-deployer 那邊。
 
 **Flex 卡片的圖片不在 Pi 上**：報名／請假回覆、週報推播與 `@Dobby next`、指令清單、欠費名單、本季報名人的卡片，標題照片和圖示都讀 GitHub Pages（`https://wen-hsiu-hsu.github.io/dobby/flex/`），由 `.github/workflows/pages.yml` 在 `assets/` 有變動並 push 到 `main` 時發布，不進 Docker image。repo 的 Settings → Pages → Source 必須是「GitHub Actions」；Pages 停掉或檔案被刪，卡片會破圖。改圖要換檔名、不能覆蓋舊檔，理由見 [ADR 0010](adr/0010-registration-status-flex-card.md)。
 
