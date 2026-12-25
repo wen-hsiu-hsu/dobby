@@ -1,6 +1,6 @@
 # Dobby AI 人設功能（規劃中，尚未實作）
 
-讓 Dobby 在羽球團 LINE 群組裡偶爾用「厭世社畜小精靈」的人設講一句話，用 Cloudflare Workers AI 免費額度。**目前只有規格和模型實測，沒有任何程式碼。**
+讓 Dobby 在羽球團 LINE 群組裡偶爾用「厭世社畜小精靈」的人設講一句話，用 Cloudflare Workers AI 免費額度。**還沒有使用者看得到的功能**，已落地的部分見 [`../ai.md`](../ai.md)。
 
 ## 檔案
 

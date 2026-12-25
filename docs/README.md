@@ -15,7 +15,8 @@
 | [performance-observations.md](performance-observations.md) | 從真實 log 分析出的效能待辦 | 要處理效能、改 Notion 呼叫模式或鎖內流程 |
 | [rejected-proposals.md](rejected-proposals.md) | 已評估、不採納的提案（SQLite、表格驅動路由、分頁等），各附重新評估條件 | 提出重構、效能優化、新機制之前，先 grep 確認沒被否決過 |
 | [achievements-rulebook.md](achievements-rulebook.md) | 成就系統（含賽季彩蛋）的遊戲規則，**尚未實作** | 要開發或討論成就系統；開工前先看 `TODO.md`「規劃中功能」 |
-| [ai-persona/README.md](ai-persona/README.md) | AI 人設功能的規格、v1 範圍定案與模型實測程式，**尚未實作** | 要規劃或開發 AI 人設（召喚回覆）功能 |
+| [ai.md](ai.md) | AI 人設已落地的部分：開關、Workers AI 呼叫、短期對話視窗（誰會被記、上限、PII 清理） | 改 `src/services/ai/**` 或 AI 群組的訊息處理、想知道哪些聊天會留在記憶體 |
+| [ai-persona/README.md](ai-persona/README.md) | AI 人設功能的規格、v1 範圍定案與模型實測程式（召喚回覆**尚未實作**） | 要規劃或開發 AI 人設（召喚回覆）功能 |
 
 只針對特定功能開發時，不需要全部讀完——依上表挑對應文件即可。
 

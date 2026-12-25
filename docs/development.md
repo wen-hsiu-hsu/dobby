@@ -93,7 +93,7 @@ Flex 卡片的圖片在本機開發時一樣讀正式的 GitHub Pages（`src/con
 | `R2_BUCKET_NAME` | ❌ | 存放 log 備份的 R2 bucket 名稱 |
 | `R2_LOG_PREFIX` | ❌ | R2 上 log 物件 key 的前綴（`logs/<prefix>/<檔名>`），沒設定時預設用 `NODE_ENV` |
 | `R2_LOG_SYNC_INTERVAL_MINUTES` | ❌ | log 同步到 R2 的週期（分鐘），沒設定時預設 `15` |
-| `AI_ENABLED` | ❌ | AI 人設總開關，只接受 `true`／`false`，預設 `false`。目前還沒有功能會呼叫 AI |
+| `AI_ENABLED` | ❌ | AI 人設總開關，只接受 `true`／`false`，預設 `false`。目前還沒有功能會呼叫 AI，開啟後只會記短期對話視窗（見 [ai.md](ai.md)） |
 | `AI_GROUP_IDS` | ❌ | 要啟用 AI 的 LINE 群組 ID，逗號分隔 |
 | `CF_ACCOUNT_ID` | ❌ | Cloudflare 帳號 ID（Workers AI 用），`AI_ENABLED=true` 時必填 |
 | `CF_AI_API_TOKEN` | ❌ | Workers AI 的 API token，`AI_ENABLED=true` 時必填 |
