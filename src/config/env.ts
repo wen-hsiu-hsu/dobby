@@ -46,8 +46,8 @@ const envSchema = z.object({
     ),
   CF_ACCOUNT_ID: z.string().optional(),
   CF_AI_API_TOKEN: z.string().optional(),
-  AI_PRIMARY_MODEL: z.string().min(1).default('@cf/qwen/qwen3.8-27b'),
-  AI_FALLBACK_MODEL: z.string().min(1).default('@cf/google/gemma-4-26b-a4b-it'),
+  AI_PRIMARY_MODEL: z.string().min(1).default('@cf/google/gemma-4-26b-a4b-it'),
+  AI_FALLBACK_MODEL: z.string().min(1).default('@cf/qwen/qwen3.8-27b'),
   AI_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
   AI_TOTAL_DEADLINE_MS: z.coerce.number().int().positive().default(20000),
 });
