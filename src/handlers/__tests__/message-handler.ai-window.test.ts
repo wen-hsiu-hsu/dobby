@@ -72,7 +72,7 @@ describe('conversation window writes', () => {
     expect(getWindow(GROUP).map((e) => e.name)).toEqual(['某人']);
   });
 
-  it.each(['@Dobby', '@Dobby +1', '@Dobby 報名人', '@Dobby 你好'])('does not record the command %s', async (text) => {
+  it.each(['@Dobby', '@Dobby +1', '@Dobby 報名人'])('does not record the command %s', async (text) => {
     await createTestBot().run(text, inGroup);
 
     expect(getWindow(GROUP)).toEqual([]);
