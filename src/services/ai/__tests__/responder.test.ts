@@ -155,6 +155,7 @@ describe('respondToSummon', () => {
 
     expect(getWindow('group-secret').filter((entry) => entry.isDobby)).toEqual([]);
     expect(recentAiReplyIds(NOON).size).toBe(0);
+    expect(responderLogs()).toEqual([expect.objectContaining({ outcome: 'reply-failed' })]);
   });
 
   it.each([

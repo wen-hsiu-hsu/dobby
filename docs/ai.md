@@ -42,7 +42,7 @@ AI 人設功能的主文件，只寫已經落地的部分；規格和 v1 範圍�
 
 ## Prompt 與送出前檢查
 
-`prompt.ts`：system prompt 是[規格](ai-persona/spec-v1.md) 8.1 原文（40 字）。user prompt 只有現在時間、Dobby 最近說過的話（視窗裡的，最多 20 句）、最近 15 則聊天（最後一則是觸發訊息）和結尾指示，不帶任何 LINE ID。
+`prompt.ts`：system prompt 是[規格](ai-persona/spec-v1.md) 8.1 原文（40 字）。user prompt 只有現在時間、Dobby 最近說過的話（視窗裡的，最多 20 句）、最近 15 則聊天（最後一則是觸發訊息）和結尾指示，不帶任何 LINE ID。每則訊息在 prompt 裡截到 100 字（理由見 ADR 0021「已知取捨」）。
 
 `reply-guard.ts` 依序處理模型回覆（括號是丟掉時的 `reason`）：
 
@@ -59,7 +59,7 @@ AI 呼叫的時限 `AI_TOTAL_DEADLINE_MS` 從事件開始處理起算；查完�
 
 ## Log
 
-每次召喚記一行 info `AI responder`：`outcome`（`replied`／`silent`／`skipped`／`off-duty-notice`）、`reason`（上面的代號，或 `ai-error:<kind>`）、`model`、`usedFallback`、`latencyMs`、`promptTokens`、`completionTokens`、`neurons`。不記訊息、回覆、prompt、userId、groupId（[ADR 0005](adr/0005-purpose-context-layered-on-reqid.md)）；回覆文字只會跟其他回覆一樣出現在 debug 的 `LINE reply payload`。
+每次召喚記一行 info `AI responder`：`outcome`（`replied`／`reply-failed`（LINE 回覆送失敗，例如 replyToken 已失效）／`silent`／`skipped`／`off-duty-notice`）、`reason`（上面的代號，或 `ai-error:<kind>`）、`model`、`usedFallback`、`latencyMs`、`promptTokens`、`completionTokens`、`neurons`。不記訊息、回覆、prompt、userId、groupId（[ADR 0005](adr/0005-purpose-context-layered-on-reqid.md)）；回覆文字只會跟其他回覆一樣出現在 debug 的 `LINE reply payload`。
 
 ## 品質檢查
 

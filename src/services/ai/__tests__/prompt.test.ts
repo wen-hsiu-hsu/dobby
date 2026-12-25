@@ -64,4 +64,14 @@ Dobby：Dobby 也是。
 
     expect([...userPrompt(now, [...dobby, ...chat])].length).toBeLessThanOrEqual(3000);
   });
+
+  it('stays within 3000 characters when every message is a 5000-character paste', () => {
+    const dobby = Array.from({ length: 20 }, (_, i) => entry(`${i}`.padEnd(40, '碎'), { isDobby: true }));
+    const chat = Array.from({ length: 15 }, (_, i) => entry(`${i}`.padEnd(5000, '長')));
+
+    const prompt = userPrompt(now, [...dobby, ...chat]);
+
+    expect([...prompt].length).toBeLessThanOrEqual(3000);
+    expect(prompt).toContain(`小明：${'14'.padEnd(100, '長')}…`);
+  });
 });

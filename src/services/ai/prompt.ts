@@ -51,8 +51,14 @@ export function systemPrompt(maxChars = MAX_REPLY_CHARS): string {
 - 「Dobby 嘴巴上說不要，但看到大家週六都有來，Dobby 其實很開心。」`;
 }
 
+// Caps what one pasted article costs: every summon within the next 15 messages re-sends it.
+const MAX_MESSAGE_CHARS = 100;
+
 // A newline inside a chat message would read as another line of the log, possibly Dobby's.
-const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, ' ');
+const oneLine = (text: string) => {
+  const flat = text.replace(/\s*[\r\n]+\s*/g, ' ');
+  return flat.length > MAX_MESSAGE_CHARS ? `${flat.slice(0, MAX_MESSAGE_CHARS)}…` : flat;
+};
 
 /** `entries` is the conversation window, ending with the message being answered. */
 export function userPrompt(now: number, entries: Entry[]): string {

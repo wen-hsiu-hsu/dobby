@@ -64,8 +64,8 @@ async function askAndReply(summon: Summon, now: number): Promise<void> {
     entries.filter((entry) => entry.isDobby).map((entry) => entry.text),
   );
   if (!checked.ok) return logOutcome('silent', checked.reason, result);
-  await send(summon, checked.text);
-  logOutcome('replied', undefined, result);
+  const sent = await send(summon, checked.text);
+  logOutcome(sent ? 'replied' : 'reply-failed', undefined, result);
 }
 
 async function sendOffDuty(summon: Summon, result?: AiResult): Promise<void> {
@@ -73,19 +73,20 @@ async function sendOffDuty(summon: Summon, result?: AiResult): Promise<void> {
   logOutcome('off-duty-notice', 'quota-exhausted', result);
 }
 
-async function send(summon: Summon, text: string): Promise<void> {
+async function send(summon: Summon, text: string): Promise<boolean> {
   const [messageId] = await replyMessageWithIds(summon.replyToken, [{ type: 'text', text }]);
   // No ID is a failed reply: nobody saw it, so it is not something Dobby said.
-  if (!messageId) return;
+  if (!messageId) return false;
 
   const at = Date.now();
   rememberAiReplyId(messageId, at);
   addToWindow(summon.groupId, { messageId, at, name: 'Dobby', text, isDobby: true });
+  return true;
 }
 
 // ADR 0005: never the chat text, the reply, the prompt, a userId or a groupId.
 function logOutcome(
-  outcome: 'replied' | 'silent' | 'skipped' | 'off-duty-notice',
+  outcome: 'replied' | 'reply-failed' | 'silent' | 'skipped' | 'off-duty-notice',
   reason?: string,
   result?: AiResult,
 ): void {
