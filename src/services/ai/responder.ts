@@ -7,6 +7,7 @@ import {
   markQuotaExhausted,
   releaseSummon,
   rememberAiReplyId,
+  returnOffDutyNotice,
   takeOffDutyNotice,
 } from './limits.js';
 import { systemPrompt, userPrompt } from './prompt.js';
@@ -69,8 +70,10 @@ async function askAndReply(summon: Summon, now: number): Promise<void> {
 }
 
 async function sendOffDuty(summon: Summon, result?: AiResult): Promise<void> {
-  await send(summon, OFF_DUTY_LINES[Math.floor(Math.random() * OFF_DUTY_LINES.length)]!);
-  logOutcome('off-duty-notice', 'quota-exhausted', result);
+  const line = OFF_DUTY_LINES[Math.floor(Math.random() * OFF_DUTY_LINES.length)]!;
+  if (await send(summon, line)) return logOutcome('off-duty-notice', 'quota-exhausted', result);
+  returnOffDutyNotice();
+  logOutcome('reply-failed', 'quota-exhausted', result);
 }
 
 async function send(summon: Summon, text: string): Promise<boolean> {

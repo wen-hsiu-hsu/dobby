@@ -87,6 +87,11 @@ export function takeOffDutyNotice(at: number): boolean {
   return true;
 }
 
+/** Gives the line back after a failed send: nobody saw it, so the next summon still owes it. */
+export function returnOffDutyNotice(): void {
+  offDutyNoticeDay = undefined;
+}
+
 export function rememberAiReplyId(id: string, now: number): void {
   replyIds = [...replyIds, { id, at: now }].slice(-MAX_REPLY_IDS);
 }

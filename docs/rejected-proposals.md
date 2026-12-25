@@ -35,3 +35,4 @@
   如果真的發生，`/logs` 看得出來：同一個 `webhookEventId` 會出現兩次，第二次的 `Reply failed` 會讓事件卡片變紅。
 
   重新評估的條件：Console 的 Webhook redelivery 被打開；或在 `/logs`、Console 的 Error statistics 實際看到同一個 `webhookEventId` 被處理兩次。要做的話，先看 git 歷史中被刪掉的 `TODO.md` 項目「同一個 webhook 事件送達兩次時會被處理兩次」，裡面整理了去重放的位置、保留時間、測試寫法和幾個陷阱（例如沒有 `webhookEventId` 的事件不能去重、檢查和記下之間不能有 `await`、不能用 `isRedelivery` 判斷要不要略過）。
+- **AI 群組裡大小寫打錯的 `@dobby +1` 要報名而不是拿到人設回覆**（2026-12-26 決定）— 不處理。`src/commands/command-parser.ts:17` 只認大小寫正確的 `@Dobby` 前綴（刻意的），`@dobby +1` 不是指令；在 AI 群組裡 `src/services/ai/trigger.ts` 的 `/dobby|多比/i` 命中，變成召喚（`docs/ai.md`「召喚」第 3 點）。曾擔心模型回得像已報名，讓人以為報到名。不處理的理由：報名成功一定會出現 Flex 報名卡，沒看到卡就知道沒報到，人設回覆騙不了人。若之後報名成功不再回 Flex 卡，或模型實測真的回出「幫你報名了」之類的話，再重新評估。

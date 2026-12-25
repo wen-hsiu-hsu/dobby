@@ -219,4 +219,17 @@ describe('exhausted quota', () => {
     expect(sentTexts()).toHaveLength(1);
     expect(logger.warn).toHaveBeenCalledTimes(1);
   });
+
+  it('owes the off-duty line to the next summon when sending it fails', async () => {
+    vi.mocked(replyMessageWithIds).mockResolvedValueOnce([]);
+    await respondToSummon(summon());
+    expect(responderLogs()).toEqual([
+      expect.objectContaining({ outcome: 'reply-failed', reason: 'quota-exhausted' }),
+    ]);
+
+    later();
+    await respondToSummon(summon());
+    expect(sentTexts().at(-1)).toBeOneOf(OFF_DUTY);
+    expect(responderLogs().at(-1)).toEqual(expect.objectContaining({ outcome: 'off-duty-notice' }));
+  });
 });

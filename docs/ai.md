@@ -35,7 +35,7 @@ AI 人設功能的主文件，只寫已經落地的部分；規格和 v1 範圍�
 
 ## 額度用完
 
-`callAi` 回 `quota` 時記一行 warn `AI quota exhausted`（一天一次），當天回**一次**下班台詞（兩句隨機一句），回給觸發的那則，之後沉默到台灣早上 8 點：
+`callAi` 回 `quota` 時記一行 warn `AI quota exhausted`（一天一次），當天回**一次**下班台詞（兩句隨機一句），回給觸發的那則，之後沉默到台灣早上 8 點。下班台詞送失敗（`outcome: reply-failed`、`reason: quota-exhausted`）不算回過，下一次召喚再回：
 
 - 「Dobby 下班了。真的下班了，Dobby 第一次這麼感動。」
 - 「Dobby 今天的腦袋用完了，明天再聊。報名功能還醒著，放心。」
