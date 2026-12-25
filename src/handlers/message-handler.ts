@@ -1,6 +1,8 @@
 import type { MessageEvent } from '@line/bot-sdk';
 import { parseCommand } from '../commands/command-parser.js';
 import { routeCommand } from '../commands/command-router.js';
+import { env } from '../config/env.js';
+import { addToWindow } from '../services/ai/conversation-window.js';
 import { findReply } from '../services/auto-reply.js';
 import { replyMessage } from '../services/line/reply-service.js';
 import { findByUserId } from '../services/notion/users-repository.js';
@@ -94,6 +96,18 @@ async function handleClassified(
     logger.debug({ command, isAdmin }, 'Routing command');
     await routeCommand(command, event as any, isAdmin, notionUser);
     return;
+  }
+
+  // Above the admin return: admins' chat is part of the conversation too.
+  const isAiGroup = env.AI_ENABLED && groupId !== undefined && env.AI_GROUP_IDS.includes(groupId);
+  if (isAiGroup) {
+    addToWindow(groupId, {
+      messageId: event.message.id,
+      at: event.timestamp,
+      name: notionUser?.customName ?? '',
+      text,
+      isDobby: false,
+    });
   }
 
   // Auto-reply (skip for admin)
