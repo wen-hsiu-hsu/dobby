@@ -30,6 +30,26 @@ const envSchema = z.object({
   // 沒設定時邏輯層（log-upload.ts）用 NODE_ENV 當預設，不在這裡塞 default。
   R2_LOG_PREFIX: z.string().optional(),
   R2_LOG_SYNC_INTERVAL_MINUTES: z.coerce.number().int().positive().optional(),
+  // 不用 z.coerce.boolean()：它會把字串 "false" 轉成 true。
+  AI_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((val) => val === 'true'),
+  AI_GROUP_IDS: z
+    .string()
+    .default('')
+    .transform((val) =>
+      val
+        .split(',')
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0)
+    ),
+  CF_ACCOUNT_ID: z.string().optional(),
+  CF_AI_API_TOKEN: z.string().optional(),
+  AI_PRIMARY_MODEL: z.string().min(1).default('@cf/qwen/qwen3.8-27b'),
+  AI_FALLBACK_MODEL: z.string().min(1).default('@cf/google/gemma-4-26b-a4b-it'),
+  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
+  AI_TOTAL_DEADLINE_MS: z.coerce.number().int().positive().default(20000),
 });
 
 // R2 四個核心變數（帳號、金鑰、bucket）必須「全部有值」或「全部沒值」——
@@ -48,9 +68,23 @@ const schemaWithR2Refine = envSchema.superRefine((val, ctx) => {
   });
 });
 
+const AI_REQUIRED_VARS = ['CF_ACCOUNT_ID', 'CF_AI_API_TOKEN'] as const;
+
+export const refinedEnvSchema = schemaWithR2Refine.superRefine((val, ctx) => {
+  if (!val.AI_ENABLED) return;
+  const missing = AI_REQUIRED_VARS.filter((key) => !val[key]);
+  if (missing.length === 0) return;
+
+  ctx.addIssue({
+    code: 'custom',
+    message: `AI_ENABLED=true requires ${AI_REQUIRED_VARS.join(' and ')}. Missing: ${missing.join(', ')}`,
+    path: [missing[0]!],
+  });
+});
+
 export type Env = z.infer<typeof envSchema>;
 
-const result = schemaWithR2Refine.safeParse(process.env);
+const result = refinedEnvSchema.safeParse(process.env);
 
 if (!result.success) {
   console.error('Invalid environment variables:');
