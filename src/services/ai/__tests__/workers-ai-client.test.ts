@@ -147,6 +147,13 @@ describe('callAi: no fallback', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('reports quota on 429 with the documented code 3036', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ errors: [{ code: 3036 }], success: false }), { status: 429 }));
+
+    expect(await ask()).toMatchObject({ ok: false, kind: 'quota', usedFallback: false });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it.each([401, 403])('reports auth on %i after one request and logs an error', async (status) => {
     fetchMock.mockResolvedValueOnce(errorResponse(status));
 

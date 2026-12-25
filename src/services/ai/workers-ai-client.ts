@@ -29,8 +29,8 @@ const NEURON_RATES: Record<string, { input: number; output: number }> = {
   '@cf/google/gemma-4-26b-a4b-it': { input: 9091, output: 27273 },
 };
 
-// Measured on the /ai/v1 endpoint on 2026-12-24. Cloudflare's error table lists 3036 instead.
-const QUOTA_ERROR_CODE = 4006;
+// 4006 was measured on the /ai/v1 endpoint on 2026-12-24; Cloudflare's error table lists 3036.
+const QUOTA_ERROR_CODES = [4006, 3036];
 const MIN_FALLBACK_BUDGET_MS = 2000;
 
 interface CfResponse {
@@ -105,7 +105,7 @@ async function callModel(model: string, messages: ChatMessage[], deadlineAt: num
 }
 
 function classify(status: number, codes: (number | undefined)[]): AiErrorKind {
-  if (status === 429) return codes.includes(QUOTA_ERROR_CODE) ? 'quota' : 'rate_limited';
+  if (status === 429) return codes.some((c) => c !== undefined && QUOTA_ERROR_CODES.includes(c)) ? 'quota' : 'rate_limited';
   if (status === 401 || status === 403) return 'auth';
   if (status === 408) return 'timeout';
   if (status >= 500) return 'server';
