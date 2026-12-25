@@ -90,7 +90,7 @@ main ─┬─ P1 reply-ids ──────────────┐
 - [ ] `docs/development.md`（環境變數段落）
 
 **做的事**
-- [ ] env 只加 v1 需要的：`AI_ENABLED`（預設 false）、`AI_GROUP_IDS`（照 `DOBBY_GROUP_IDS` 的寫法）、`CF_ACCOUNT_ID`、`CF_AI_API_TOKEN`、`AI_PRIMARY_MODEL`（預設 `@cf/qwen/qwen3.8-27b`）、`AI_FALLBACK_MODEL`（預設 `@cf/google/gemma-4-26b-a4b-it`）、`AI_TIMEOUT_MS`（8000）、`AI_TOTAL_DEADLINE_MS`（20000）。`superRefine`：`AI_ENABLED=true` 時 `CF_ACCOUNT_ID`、`CF_AI_API_TOKEN` 必填，照 R2 那段寫。不加規格裡的 `AI_DAILY_NEURON_BUDGET`、`AI_STATE_PATH`、溫度、梗庫、天氣、熱搜變數。
+- [ ] env 只加 v1 需要的：`AI_ENABLED`（預設 false）、`AI_GROUP_IDS`（照 `DOBBY_GROUP_IDS` 的寫法）、`CF_ACCOUNT_ID`、`CF_AI_API_TOKEN`、`AI_PRIMARY_MODEL`（預設 `@cf/google/gemma-4-26b-a4b-it`）、`AI_FALLBACK_MODEL`（預設 `@cf/qwen/qwen3.8-27b`；12-25 實測後對調，見 ADR 0021）、`AI_TIMEOUT_MS`（8000）、`AI_TOTAL_DEADLINE_MS`（20000）。`superRefine`：`AI_ENABLED=true` 時 `CF_ACCOUNT_ID`、`CF_AI_API_TOKEN` 必填，照 R2 那段寫。不加規格裡的 `AI_DAILY_NEURON_BUDGET`、`AI_STATE_PATH`、溫度、梗庫、天氣、熱搜變數。
 - [ ] `callAi(messages, deadlineAt)`：請求格式照規格 9.1（`temperature: 0.8`、`max_tokens: 200`、`chat_template_kwargs.enable_thinking: false`），回應解析照 `model-test/run.mjs` 的 `toRow`（content 可能是陣列、去掉 `<think>`）。逾時與備用照規格 9.2：同一個模型不重試、`quota` 和 `auth` 不換備用、剩不到 2 秒不叫備用。
 - [ ] 回傳一個判別聯集，不要用例外傳錯誤種類：`{ ok: true, text, model, usedFallback, latencyMs, promptTokens, completionTokens, neurons } | { ok: false, kind: 'quota' | 'rate_limited' | 'timeout' | 'server' | 'bad_request' | 'auth' | 'parse', ... }`。
 - [ ] 額度判斷用實測格式：HTTP 429 **且** `errors[].code === 4006`。不要用訊息字串比對當主條件（字串裡有每次不同的 request ID）。其他 429 當 `rate_limited`，換備用模型。
