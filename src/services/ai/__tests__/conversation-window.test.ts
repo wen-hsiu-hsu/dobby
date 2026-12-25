@@ -65,6 +65,13 @@ describe('conversation window', () => {
     expect(getWindow('g1')[0]!.text).toBe('我的電話 [電話]');
   });
 
+  it('ignores a message already in the window, as on a LINE redelivery', () => {
+    addToWindow('g1', entry({ messageId: 'm1', text: 'first' }));
+    addToWindow('g1', entry({ messageId: 'm1', text: 'first' }));
+
+    expect(getWindow('g1')).toHaveLength(1);
+  });
+
   it('adds and scrubs in under 0.1 ms per entry', () => {
     vi.useRealTimers();
     const text = '明天打球 https://example.com/a?b=1 a@example.com 0912-345-678 帳號 123456789012';
