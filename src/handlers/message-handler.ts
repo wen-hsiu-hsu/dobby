@@ -1,8 +1,11 @@
-import type { MessageEvent } from '@line/bot-sdk';
+import type { MessageEvent, webhook } from '@line/bot-sdk';
 import { parseCommand } from '../commands/command-parser.js';
 import { routeCommand } from '../commands/command-router.js';
 import { env } from '../config/env.js';
 import { addToWindow } from '../services/ai/conversation-window.js';
+import { recentAiReplyIds } from '../services/ai/limits.js';
+import { respondToSummon } from '../services/ai/responder.js';
+import { isSummon } from '../services/ai/trigger.js';
 import { findReply } from '../services/auto-reply.js';
 import { replyMessage } from '../services/line/reply-service.js';
 import { findByUserId } from '../services/notion/users-repository.js';
@@ -68,6 +71,7 @@ async function handleClassified(
   userId: string,
   command: ParsedCommand | null,
 ): Promise<void> {
+  const receivedAt = Date.now();
   // Determine context for user tracking
   const groupId = event.source.type === 'group' ? event.source.groupId : undefined;
   const multiChatId = event.source.type === 'room' ? event.source.roomId : undefined;
@@ -85,29 +89,46 @@ async function handleClassified(
   const isAdmin = notionUser?.isAdmin ?? false;
   logger.debug({ userId, text, isAdmin, sourceType: event.source.type }, 'handleMessage');
 
+  const isAiGroup = env.AI_ENABLED && groupId !== undefined && env.AI_GROUP_IDS.includes(groupId);
+  // In an AI group an unrecognised @Dobby text is a summon: no command runs for it.
+  const runsCommand = command !== null && !(isAiGroup && command.type === CommandType.UNKNOWN);
+
   if (event.source.type === 'group' || event.source.type === 'room') {
     const tracking = trackUser(userId, { groupId, multiChatId }, notionUser);
     // Commands like +1 need the USERS record that tracking creates for a brand-new
     // user; left fire-and-forget, their first command always loses the race.
-    if (!notionUser && command) await tracking;
+    if (!notionUser && runsCommand) await tracking;
   }
 
-  if (command) {
+  if (runsCommand) {
     logger.debug({ command, isAdmin }, 'Routing command');
     await routeCommand(command, event as any, isAdmin, notionUser);
     return;
   }
 
   // Above the admin return: admins' chat is part of the conversation too.
-  const isAiGroup = env.AI_ENABLED && groupId !== undefined && env.AI_GROUP_IDS.includes(groupId);
   if (isAiGroup) {
+    const { mention, quotedMessageId } = event.message as webhook.TextMessageContent;
+    const summoned = isSummon({ text, command, mention, quotedMessageId }, recentAiReplyIds(receivedAt));
     addToWindow(groupId, {
       messageId: event.message.id,
       at: event.timestamp,
       name: notionUser?.customName ?? '',
-      text,
+      // Only an UNKNOWN command gets this far.
+      text: command ? text.replace(/^@Dobby\s*/, '') : text,
       isDobby: false,
     });
+    // Ahead of auto-reply, and for admins too.
+    if (summoned) {
+      await respondToSummon({
+        replyToken: event.replyToken,
+        groupId,
+        userId,
+        isRedelivery: event.deliveryContext.isRedelivery,
+        receivedAt,
+      });
+      return;
+    }
   }
 
   // Auto-reply (skip for admin)
