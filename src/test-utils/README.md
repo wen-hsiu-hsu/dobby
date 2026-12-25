@@ -68,8 +68,14 @@ await bot.run('@Dobby +1', {
   userId: 'user-alice',      // 必填，對應 users DB 的 user_id
   displayName: 'Alice',      // 選填
   groupId: 'group-123',      // 選填，模擬群組訊息
+  messageId: 'm-1',          // 選填，預設 'msg-1'
+  mention: { mentionees: [] }, // 選填，LINE 的 mention 物件
+  quotedMessageId: 'sent-1', // 選填，模擬引用回覆
+  isRedelivery: true,        // 選填，預設 false
 });
 ```
+
+`replyMessage` 的 mock 每次回傳 `{ sentMessages: [{ id: 'sent-<n>' }] }`，`<n>` 從 1 起，每個 `createTestBot()` 各自計數。
 
 ### 什麼時候不用 createTestBot
 

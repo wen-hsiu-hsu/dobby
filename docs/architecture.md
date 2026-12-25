@@ -8,7 +8,7 @@ LINE → POST /webhook → Signature Verification → Event Router
 
 Event Router 依事件類型分派：
 
-- **message** → Message Handler：是否以 `@Dobby` 開頭？是 → Command Parser → Command Router → 對應 Command Handler；否 → Auto-Reply 比對 → LINE Reply API。群組/聊天室訊息同時在背景追蹤使用者（`user-management.ts`，建立或更新 USERS）；唯一會等追蹤完成的情況是 USERS 查無此人且訊息是指令，因為報名、請假需要先有記錄。開頭查到的 USERS 記錄會經 Command Router 傳給報名／請假的 Target Resolver 沿用（只採信非 `null` 的記錄，`null` 一律重查，見 [ADR 0009](adr/0009-actor-users-snapshot-non-null-only.md)）
+- **message** → Message Handler：是否以 `@Dobby` 開頭？是 → Command Parser → Command Router → 對應 Command Handler；否 → Auto-Reply 比對 → LINE Reply API。啟用 AI 的群組，非指令訊息另外寫進記憶體的對話視窗，叫 Dobby 的訊息（含認不得的 `@Dobby` 指令）改由 AI 回覆、不走自動回覆（見 [ai.md](ai.md)）。群組/聊天室訊息同時在背景追蹤使用者（`user-management.ts`，建立或更新 USERS）；唯一會等追蹤完成的情況是 USERS 查無此人且訊息是指令，因為報名、請假需要先有記錄。開頭查到的 USERS 記錄會經 Command Router 傳給報名／請假的 Target Resolver 沿用（只採信非 `null` 的記錄，`null` 一律重查，見 [ADR 0009](adr/0009-actor-users-snapshot-non-null-only.md)）
 - **join** → Welcome Message Handler
 - **memberJoined** → Member Joined Handler（@mention 替換為新成員，並寫入 USERS 資料庫）
 

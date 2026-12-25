@@ -227,6 +227,6 @@ Mention 名單一律用「Custom Name」（LINE 顯示名稱）+ `@` 前綴，�
 
 ## 自動回覆
 
-管理員的訊息**不會**觸發自動回覆。
+管理員的訊息**不會**觸發自動回覆。AI 群組裡叫 Dobby 的訊息改由 AI 回覆，不走自動回覆（見 [ai.md](ai.md)）。
 
 自動回覆規則是靜態 JSON 檔（`src/data/auto-reply.json`，由 `scripts/convert-auto-reply.mjs` 從 CSV 轉換），非 Notion 資料庫。以關鍵字 `includes()` 比對（區分大小寫）。改規則需重新轉換 + 部署，非即時生效。

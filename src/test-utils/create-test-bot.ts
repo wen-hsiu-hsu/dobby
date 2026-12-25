@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import { createRequire } from 'module';
-import type { messagingApi } from '@line/bot-sdk';
+import type { messagingApi, webhook } from '@line/bot-sdk';
 import * as notionFetch from '../services/notion/notion-fetch.js';
 import * as mutexModule from '../services/mutex.js';
 import * as lineConfig from '../config/line.js';
@@ -121,6 +121,10 @@ interface UserContext {
   userId: string;
   displayName?: string;
   groupId?: string;
+  messageId?: string;
+  mention?: webhook.Mention;
+  quotedMessageId?: string;
+  isRedelivery?: boolean;
 }
 
 function buildLineEvent(text: string, user: UserContext) {
@@ -133,12 +137,14 @@ function buildLineEvent(text: string, user: UserContext) {
       : { type: 'user' as const, userId: user.userId },
     message: {
       type: 'text' as const,
-      id: 'msg-1',
+      id: user.messageId ?? 'msg-1',
       text,
+      ...(user.mention && { mention: user.mention }),
+      ...(user.quotedMessageId && { quotedMessageId: user.quotedMessageId }),
     },
     mode: 'active' as const,
     webhookEventId: 'evt-1',
-    deliveryContext: { isRedelivery: false },
+    deliveryContext: { isRedelivery: user.isRedelivery ?? false },
   };
 }
 
@@ -177,10 +183,11 @@ export function createTestBot(overrides: FixtureOverrides = {}): TestBot {
   const captured: Message[] = [];
 
   // Configure LINE client mock to capture replied messages
+  let sentCount = 0;
   vi.mocked(lineConfig.lineClient.replyMessage).mockImplementation(
     (async ({ messages: msgs }: { replyToken: string; messages: Message[] }) => {
       captured.push(...msgs);
-      return {};
+      return { sentMessages: [{ id: `sent-${++sentCount}` }] };
     }) as typeof lineConfig.lineClient.replyMessage,
   );
 

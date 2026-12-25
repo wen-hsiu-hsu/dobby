@@ -1,0 +1,76 @@
+{
+  "_note": "Neurons 費率取自 Cloudflare Workers AI 價格頁（2026-12-23 讀）。attempts 依序嘗試，第一個沒有回錯誤的參數組合就用它。",
+  "models": [
+    {
+      "id": "@cf/google/gemma-4-26b-a4b-it",
+      "label": "Gemma 4 26B",
+      "neuronsPerMIn": 9091,
+      "neuronsPerMOut": 27273,
+      "maxTokens": 200,
+      "attempts": [
+        { "chat_template_kwargs": { "enable_thinking": false } },
+        {}
+      ]
+    },
+    {
+      "id": "@cf/zai-org/glm-4.7-flash",
+      "label": "GLM 4.7 Flash",
+      "neuronsPerMIn": 5500,
+      "neuronsPerMOut": 36400,
+      "maxTokens": 200,
+      "attempts": [
+        { "chat_template_kwargs": { "enable_thinking": false } },
+        {}
+      ]
+    },
+    {
+      "id": "@cf/qwen/qwen3.8-27b",
+      "label": "Qwen 3.8 27B",
+      "neuronsPerMIn": 40909,
+      "neuronsPerMOut": 290909,
+      "maxTokens": 600,
+      "attempts": [
+        { "chat_template_kwargs": { "enable_thinking": false } },
+        { "reasoning_effort": "low" }
+      ]
+    },
+    {
+      "id": "@cf/openai/gpt-oss-20b",
+      "label": "GPT-OSS 20B",
+      "neuronsPerMIn": 18182,
+      "neuronsPerMOut": 27273,
+      "maxTokens": 800,
+      "attempts": [
+        { "reasoning_effort": "low" },
+        {}
+      ]
+    },
+    {
+      "id": "@cf/openai/gpt-oss-120b",
+      "label": "GPT-OSS 120B",
+      "neuronsPerMIn": 31818,
+      "neuronsPerMOut": 68182,
+      "maxTokens": 800,
+      "attempts": [
+        { "reasoning_effort": "low" },
+        {}
+      ]
+    },
+    {
+      "id": "@cf/mistralai/mistral-small-3.1-24b-instruct",
+      "label": "Mistral Small 3.1 24B",
+      "neuronsPerMIn": 31876,
+      "neuronsPerMOut": 50488,
+      "maxTokens": 200,
+      "attempts": [{}]
+    },
+    {
+      "id": "@cf/meta/llama-4-scout-17b-16e-instruct",
+      "label": "Llama 4 Scout 17B",
+      "neuronsPerMIn": 24545,
+      "neuronsPerMOut": 77273,
+      "maxTokens": 200,
+      "attempts": [{}]
+    }
+  ]
+}

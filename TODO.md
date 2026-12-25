@@ -50,6 +50,10 @@
 
 ## 規劃中功能（尚未開發）
 
+- [ ] **AI 人設功能 v1（召喚回覆）** —— 規格、v1 範圍定案、模型實測都在 [`docs/ai-persona/`](docs/ai-persona/README.md)，先讀那份 README（範圍比 `spec-v1.md` 小）。多 PR 計畫在 [`docs/ai-persona/plan-v1.md`](docs/ai-persona/plan-v1.md)（P1 ∥ P2 → P3 → P4），照那份的相依順序和驗證框做。
+
+- [ ] **AI 人設遇到真的難過的訊息一律沉默** —— `src/services/ai/prompt.ts:42` 允許「簡短關心或 [沉默]」，12-25 實測 `11-sad` 兩個模型 6 次全沉默（`docs/ai-persona/model-test/results/2026-12-25T17-34-05`），規格期待嘴硬但溫柔的一句關心。改 prompt 後要重跑 `run.mjs --v1 --runs 3`
+
 - [ ] **成就系統（含賽季彩蛋）** —— 規則見 [`docs/achievements-rulebook.md`](docs/achievements-rulebook.md)。只有遊戲規則，**沒有實作設計、未排入開發**，不是急件。開工前要注意：
     - **可行性要用當下程式碼重新分析。** 2026-09-27 對照 commit `6e28250` 做過初步分析，結論沒寫進 repo，只留下規則書第 11 節的待確認事項；不要假設當時的判斷還成立。
     - **先把規則書第 11 節的待確認事項定案。** 那些是規則本身矛盾或定義不足，照目前文字寫不出唯一正確行為，不是實作細節。
