@@ -124,8 +124,8 @@ describe('conversation window writes', () => {
       clearAllReadCaches();
       const bot = createTestBot();
       const replies = [];
-      for (const text of ['自由', '@Dobby +1', '今天好熱']) {
-        replies.push(await bot.run(text, inGroup));
+      for (const [i, text] of ['自由', '@Dobby +1', '今天好熱'].entries()) {
+        replies.push(await bot.run(text, { ...inGroup, messageId: `msg-${i}` }));
         // Tracking is fire-and-forget for chat; let its writes land before the next message.
         await new Promise((resolve) => setImmediate(resolve));
       }

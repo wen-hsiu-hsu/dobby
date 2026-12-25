@@ -18,6 +18,8 @@ const LINE_USER_ID = /^U[0-9a-f]{32}$/i;
 const windows = new Map<string, Entry[]>();
 
 export function addToWindow(groupId: string, entry: Entry): void {
+  // LINE redelivers an event it thinks failed; the same message must not appear twice.
+  if (windows.get(groupId)?.some((e) => e.messageId === entry.messageId)) return;
   const name = !entry.name || LINE_USER_ID.test(entry.name) ? '某人' : entry.name;
   const entries = [...getWindow(groupId), { ...entry, name, text: scrubPii(entry.text) }];
   windows.set(groupId, entries.slice(-MAX_ENTRIES));
