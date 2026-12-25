@@ -6,15 +6,16 @@
 //   node run.mjs --models gemma,glm     只跑名稱含這些字的模型
 //   node run.mjs --runs 2               每個情境跑兩次，看穩定度
 //   node run.mjs --budget 6000          預估 Neurons 超過就停（預設 7000）
+//   npx tsx run.mjs --v1                改用正式程式的 prompt（src/services/ai/prompt.ts）
 // 需要環境變數 CF_ACCOUNT_ID、CF_API_TOKEN（只要 Workers AI 權限）。
 
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { systemPrompt, userPrompt } from './prompt.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = parseArgs(process.argv.slice(2));
+const { systemPrompt, userPrompt } = await import(args.v1 ? './prompt-v1.mjs' : './prompt.mjs');
 const DRY = !!args['dry-run'];
 const RUNS = Number(args.runs ?? 1);
 const BUDGET = Number(args.budget ?? 7000);
