@@ -1,6 +1,6 @@
-# Dobby AI 人設功能（規劃中，尚未實作）
+# Dobby AI 人設功能
 
-讓 Dobby 在羽球團 LINE 群組裡偶爾用「厭世社畜小精靈」的人設講一句話，用 Cloudflare Workers AI 免費額度。**還沒有使用者看得到的功能**，已落地的部分見 [`../ai.md`](../ai.md)。
+讓 Dobby 在羽球團 LINE 群組裡偶爾用「厭世社畜小精靈」的人設講一句話，用 Cloudflare Workers AI 免費額度。召喚回覆已實作，預設關閉（`AI_ENABLED=false`），已落地的部分見 [`../ai.md`](../ai.md)。
 
 ## 檔案
 
@@ -9,11 +9,12 @@
 | [`spec-v1.md`](spec-v1.md) | 2026-12-24 寫的完整實作規格（原始快照，範圍是「一次做完」，已被下方定案縮小） |
 | `model-test/prompt.mjs` | 實測用的 system／user prompt 與 `MOOD_HINTS` |
 | `model-test/run.mjs` | 實測腳本：呼叫端點、回應解析 `toRow`、`SIMPLIFIED`／`MAINLAND_TERMS` 簡體字檢查 |
+| `model-test/prompt-v1.mjs` | `run.mjs --v1` 用：改走正式程式的 `prompt.ts`（指令見 [`../ai.md`](../ai.md#品質檢查)） |
 | `model-test/models.json` | 受測模型與 Neurons 費率 |
 | `model-test/scenarios.json` | 測試情境（人名都是假的） |
 | `model-test/results/` | 2026-12-24 兩次實測的原始結果與報告 |
 
-`run.mjs` 從環境變數讀 `CF_ACCOUNT_ID`、`CF_API_TOKEN`，檔案裡沒有金鑰；執行時結果會寫到 `model-test/results/<時間>/`。這些 `.mjs` 不在 `src/` 底下，`tsc`、vitest、`check-conventions.sh` 都不會掃到。
+`run.mjs` 從環境變數讀 `CF_ACCOUNT_ID`、`CF_API_TOKEN`，檔案裡沒有金鑰；執行時結果會寫到 `model-test/results/<時間>/`。這些 `.mjs` 不在 `src/` 底下，`tsc`、`check-conventions.sh` 不會掃到；vitest 只有 `model-test-prompt.test.ts` 用 `--dry-run` 跑一次 `run.mjs --v1`。
 
 ## 2026-12-25 定案（跟 `spec-v1.md` 衝突時以這裡為準）
 
