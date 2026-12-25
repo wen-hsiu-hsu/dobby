@@ -22,8 +22,8 @@ describe('env: AI variables', () => {
     expect(result.data).toMatchObject({
       AI_ENABLED: false,
       AI_GROUP_IDS: [],
-      AI_PRIMARY_MODEL: '@cf/qwen/qwen3.8-27b',
-      AI_FALLBACK_MODEL: '@cf/google/gemma-4-26b-a4b-it',
+      AI_PRIMARY_MODEL: '@cf/google/gemma-4-26b-a4b-it',
+      AI_FALLBACK_MODEL: '@cf/qwen/qwen3.8-27b',
       AI_TIMEOUT_MS: 8000,
       AI_TOTAL_DEADLINE_MS: 20000,
     });
