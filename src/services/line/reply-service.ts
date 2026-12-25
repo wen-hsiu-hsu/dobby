@@ -23,10 +23,16 @@ function withQuoteToken(messages: Message[]): Message[] {
   });
 }
 
-export async function replyMessage(
+export async function replyMessage(replyToken: string, messages: Message[]): Promise<void> {
+  await replyMessageWithIds(replyToken, messages);
+}
+
+// Returns the IDs LINE assigned to the sent messages; [] when the reply failed or the
+// response carried none (the SDK returns null for an empty body).
+export async function replyMessageWithIds(
   replyToken: string,
   messages: Message[]
-): Promise<void> {
+): Promise<string[]> {
   const messagesToSend = withQuoteToken(messages);
   const messageContents = messages.map(summarizeMessageForLog);
   const sendId = randomBytes(3).toString('hex');
@@ -36,12 +42,15 @@ export async function replyMessage(
     'LINE reply payload'
   );
   try {
-    await lineClient.replyMessage({ replyToken, messages: messagesToSend });
-    logger.info({ method: METHOD, path: PATH, sendId }, 'LINE reply sent');
+    const res = await lineClient.replyMessage({ replyToken, messages: messagesToSend });
+    const sentIds = res?.sentMessages?.map((m) => m.id) ?? [];
+    logger.info({ method: METHOD, path: PATH, sendId, sentCount: sentIds.length }, 'LINE reply sent');
+    return sentIds;
   } catch (err) {
     // No push fallback by design (LINE free-plan push quota; see CLAUDE.md) —
     // a failed reply (e.g. replyToken already used or expired) is just logged.
     logger.warn({ err, method: METHOD, path: PATH, sendId }, 'Reply failed');
     logger.debug({ method: METHOD, path: PATH, sendId, messages: messageContents }, 'Reply failed payload');
+    return [];
   }
 }
