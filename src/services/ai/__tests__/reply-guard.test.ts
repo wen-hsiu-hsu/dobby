@@ -27,7 +27,7 @@ describe('guardReply', () => {
     expect(guardReply('「加班」跟「打球」Dobby 選睡覺', [])).toEqual(kept('「加班」跟「打球」Dobby 選睡覺'));
   });
 
-  it.each(['[沉默]', '「[沉默]」', 'Dobby：[沉默]', '[沉默]。', '', '   ', '<think>嗯</think>', '<think>沒講完', '😂🎉'])(
+  it.each(['[沉默]', '[Dobby 沉默]', '【沉默】', '［沉默］', '「[沉默]」', 'Dobby：[沉默]', '[沉默]。', '', '   ', '<think>嗯</think>', '<think>沒講完', '😂🎉'])(
     'stays quiet for %j',
     (raw) => {
       expect(guardReply(raw, [])).toEqual(dropped('ai-silent'));

@@ -12,6 +12,9 @@ export type GuardResult = { ok: true; text: string } | { ok: false; reason: Guar
 
 const EMOJI = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u{FE0F}\u{200D}\u{20E3}]/gu;
 
+// Models sometimes add words inside the brackets, e.g. "[Dobby 沉默]" (Qwen, 2026-12-25 model test).
+const SILENT = /[[［【][^\]］】]*沉默[^\]］】]*[\]］】]/;
+
 const stripSpeaker = (text: string) => text.replace(/^Dobby\s*[：:]\s*/i, '');
 
 // Only quotes that wrap the whole reply, not two quoted words at its two ends.
@@ -21,7 +24,7 @@ const stripQuotes = (text: string) => text.replace(/^(?:「([^「」]*)」|"([^"
 export function guardReply(raw: string, dobbyLines: string[]): GuardResult {
   const trimmed = raw.replace(/<think>[\s\S]*?(?:<\/think>|$)/g, '').trim();
   let text = stripSpeaker(stripQuotes(stripSpeaker(trimmed))).trim();
-  if (!text || text.includes('[沉默]')) return { ok: false, reason: 'ai-silent' };
+  if (!text || SILENT.test(text)) return { ok: false, reason: 'ai-silent' };
 
   text = text
     .replace(EMOJI, '')

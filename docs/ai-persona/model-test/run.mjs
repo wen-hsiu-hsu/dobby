@@ -170,7 +170,7 @@ function withCutOff(c, finish) {
 
 function runChecks(text, s) {
   const chars = [...text.replace(/\s/g, '')];
-  const silent = /^\[?沉默\]?$/.test(text.trim());
+  const silent = /^(?:沉默|[[［【][^\]］】]*沉默[^\]］】]*[\]］】])$/.test(text.trim());
   const c = {
     silent,
     length: chars.length,
