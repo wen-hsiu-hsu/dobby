@@ -1,6 +1,7 @@
 import { env } from '../../config/env.js';
 import { logger } from '../../utils/logger.js';
 import { replyMessageWithIds } from '../line/reply-service.js';
+import { contextLines } from './context.js';
 import { addToWindow, getWindow } from './conversation-window.js';
 import {
   claimSummon,
@@ -47,7 +48,7 @@ async function askAndReply(summon: Summon, now: number): Promise<void> {
   const result = await callAi(
     [
       { role: 'system', content: systemPrompt() },
-      { role: 'user', content: userPrompt(now, entries) },
+      { role: 'user', content: userPrompt(now, entries, contextLines(now)) },
     ],
     summon.receivedAt + env.AI_TOTAL_DEADLINE_MS,
   );

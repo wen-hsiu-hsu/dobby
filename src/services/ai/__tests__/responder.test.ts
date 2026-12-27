@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from '../../../config/env.js';
 import { logger } from '../../../utils/logger.js';
 import { replyMessageWithIds } from '../../line/reply-service.js';
+import { resetContext, setGroupStatus } from '../context.js';
 import { addToWindow, getWindow, resetWindows } from '../conversation-window.js';
 import { recentAiReplyIds, resetLimits } from '../limits.js';
 import { respondToSummon, type Summon } from '../responder.js';
@@ -56,6 +57,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   resetLimits();
   resetWindows();
+  resetContext();
   let sent = 0;
   vi.mocked(replyMessageWithIds).mockImplementation(async () => [`sent-${++sent}`]);
   vi.mocked(callAi).mockResolvedValue(answer('Dobby 在。Dobby 一直都在。'));
@@ -89,6 +91,14 @@ describe('respondToSummon', () => {
       isDobby: true,
     });
     expect(recentAiReplyIds(NOON)).toEqual(new Set(['sent-1']));
+  });
+
+  it('tells the AI the group status', async () => {
+    setGroupStatus('下次打球：1/2（六），零打剩 3 個名額，請假 1 人。', NOON);
+
+    await respondToSummon(summon());
+
+    expect(vi.mocked(callAi).mock.calls[0]![0][1]!.content).toContain('- 下次打球：1/2（六），零打剩 3 個名額');
   });
 
   it('counts the deadline from when the event arrived, not from when the AI is asked', async () => {

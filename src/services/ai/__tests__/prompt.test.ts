@@ -38,6 +38,12 @@ Dobby：Dobby 也是。
 只輸出 Dobby 要說的那一句話，或 [沉默]。`);
   });
 
+  it('puts each extra status line under 目前狀態, after the time', () => {
+    const prompt = userPrompt(now, [entry('嗨')], ['下次打球：…', '近期假日：…']);
+
+    expect(prompt).toContain('- 現在時間：12/25（五）21:30\n- 下次打球：…\n- 近期假日：…\n- Dobby 最近說過的話');
+  });
+
   it('says （無） before Dobby has said anything', () => {
     expect(userPrompt(now, [entry('嗨')])).toContain('不要重複類似的內容）：（無）\n');
   });
