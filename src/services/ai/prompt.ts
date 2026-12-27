@@ -3,7 +3,7 @@
 import type { Entry } from './conversation-window.js';
 
 const MAX_REPLY_CHARS = 40;
-const RECENT_MESSAGES = 15;
+const RECENT_MESSAGES = 50;
 const RECENT_DOBBY_REPLIES = 20;
 
 const TAIPEI = new Intl.DateTimeFormat('zh-TW', {
@@ -16,9 +16,10 @@ const TAIPEI = new Intl.DateTimeFormat('zh-TW', {
   hourCycle: 'h23',
 });
 
-function taipei(at: number): { date: string; time: string } {
+function taipei(at: number): { day: string; date: string; time: string } {
   const part = Object.fromEntries(TAIPEI.formatToParts(at).map((p) => [p.type, p.value]));
-  return { date: `${part.month}/${part.day}（${part.weekday}）`, time: `${part.hour}:${part.minute}` };
+  const day = `${part.month}/${part.day}`;
+  return { day, date: `${day}（${part.weekday}）`, time: `${part.hour}:${part.minute}` };
 }
 
 /** Verbatim from docs/ai-persona/spec-v1.md 8.1. */
@@ -51,7 +52,7 @@ export function systemPrompt(maxChars = MAX_REPLY_CHARS): string {
 - 「Dobby 嘴巴上說不要，但看到大家週六都有來，Dobby 其實很開心。」`;
 }
 
-// Caps what one pasted article costs: every summon within the next 15 messages re-sends it.
+// Caps what one pasted article costs: every summon within the next 50 messages re-sends it.
 const MAX_MESSAGE_CHARS = 100;
 
 // A newline inside a chat message would read as another line of the log, possibly Dobby's.
@@ -61,19 +62,21 @@ const oneLine = (text: string) => {
 };
 
 /** `entries` is the conversation window, ending with the message being answered. */
-export function userPrompt(now: number, entries: Entry[]): string {
+export function userPrompt(now: number, entries: Entry[], statusLines: string[] = []): string {
   const replies = entries
     .filter((entry) => entry.isDobby)
     .slice(-RECENT_DOBBY_REPLIES)
     .map((entry) => `「${oneLine(entry.text)}」`);
-  const chat = entries.slice(-RECENT_MESSAGES).map((entry) =>
-    entry.isDobby ? `Dobby：${oneLine(entry.text)}` : `${taipei(entry.at).time} ${entry.name}：${oneLine(entry.text)}`,
-  );
+  const chat = entries.slice(-RECENT_MESSAGES).map((entry) => {
+    if (entry.isDobby) return `Dobby：${oneLine(entry.text)}`;
+    const { day, time } = taipei(entry.at);
+    return `${day} ${time} ${entry.name}：${oneLine(entry.text)}`;
+  });
   const { date, time } = taipei(now);
 
   return `目前狀態：
 - 現在時間：${date}${time}
-- Dobby 最近說過的話（不要重複類似的內容）：${replies.join('／') || '（無）'}
+${statusLines.map((line) => `- ${line}\n`).join('')}- Dobby 最近說過的話（不要重複類似的內容）：${replies.join('／') || '（無）'}
 
 最近的聊天（最後一則是要回應的）：
 ${chat.join('\n')}

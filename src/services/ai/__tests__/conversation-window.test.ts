@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { addToWindow, getWindow, resetWindows, type Entry } from '../conversation-window.js';
+import { aiState } from '../state-store.js';
 
-const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
+const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 
 function entry(overrides: Partial<Entry> = {}): Entry {
   return { messageId: 'msg', at: Date.now(), name: '阿明', text: '哈囉', isDobby: false, ...overrides };
@@ -20,16 +21,16 @@ afterEach(() => {
 });
 
 describe('conversation window', () => {
-  it('keeps the newest 30 entries of a group, oldest first', () => {
-    for (let i = 1; i <= 31; i++) addToWindow('g1', entry({ messageId: `m${i}` }));
+  it('keeps the newest 200 entries of a group, oldest first', () => {
+    for (let i = 1; i <= 201; i++) addToWindow('g1', entry({ messageId: `m${i}` }));
 
-    expect(ids('g1')).toEqual(Array.from({ length: 30 }, (_, i) => `m${i + 2}`));
+    expect(ids('g1')).toEqual(Array.from({ length: 200 }, (_, i) => `m${i + 2}`));
   });
 
-  it('drops entries older than two hours', () => {
+  it('drops entries older than 90 days', () => {
     addToWindow('g1', entry({ messageId: 'old' }));
 
-    vi.advanceTimersByTime(TWO_HOURS_MS);
+    vi.advanceTimersByTime(NINETY_DAYS_MS);
     expect(ids('g1')).toEqual(['old']);
 
     vi.advanceTimersByTime(1);
@@ -37,6 +38,8 @@ describe('conversation window', () => {
 
     addToWindow('g1', entry({ messageId: 'new' }));
     expect(ids('g1')).toEqual(['new']);
+    // Gone from what gets written to the file, not only from what is read.
+    expect(aiState().conversations['g1']!.map((e) => e.messageId)).toEqual(['new']);
   });
 
   it('keeps groups apart', () => {

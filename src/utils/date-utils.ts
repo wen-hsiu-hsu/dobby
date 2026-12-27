@@ -165,6 +165,14 @@ export function formatDate(date: Date): string {
 }
 
 /**
+ * The Asia/Taipei calendar day of `date`, as YYYY-MM-DD.
+ */
+export function formatTaipeiDate(date: Date): string {
+  const { year, month, day } = getTaipeiParts(date);
+  return formatDate(new Date(Date.UTC(year, month - 1, day)));
+}
+
+/**
  * Returns the next Saturday date as a formatted string, e.g. "2024/01/06（六）".
  */
 export function getNextSaturdayDateText(from: Date = new Date()): string {

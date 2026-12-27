@@ -4,5 +4,7 @@ dist/
 .env.ngrok
 *.log
 logs/
+# AI 狀態檔（含群組聊天內容）
+/data/
 .notion-snapshot/
 docs/archive/_analysis-report.html

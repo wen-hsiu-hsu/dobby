@@ -17,6 +17,8 @@ services:
       - NODE_ENV=production
     volumes:
       - logs:/app/logs
+      # AI 狀態檔（含群組聊天內容），見 docs/adr/0023-ai-state-file.md。
+      - data:/app/data
     logging:
       driver: json-file
       options:
@@ -25,3 +27,4 @@ services:
 
 volumes:
   logs:
+  data:

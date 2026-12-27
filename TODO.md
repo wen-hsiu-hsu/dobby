@@ -18,6 +18,7 @@
     - 啟動後有一張「排程」卡片，「來自」是 `read-cache-refresh`，`Read cache refresh complete` 的 `entries` 筆數跟 USERS／People 表相符（本機 2026-10-05 是 users 33、people 41，Notion 那邊還沒對過）；之後每 15 分鐘一張，連續成功的會折疊成「讀取快取重載 × N」，也不會讓「重新整理」按鈕亮「有新 log」
     - 在 Notion 改自己 USERS 的 `is_admin`，約 15 分鐘內（下一輪重載後）權限才跟著變，是預期的
     - `/logs` 頁首「遮蔽 ID」右邊的「清除快取」：在 Notion 改季租名單或自己的 `is_admin` 後按一下，按鈕顯示「已清除並重載（N／M 筆）」，接著下的指令馬上反映新資料；`/logs` 多一張「來自」`read-cache-clear` 的卡片，沒被折疊進定時重載
+- [ ] AI 群組近況與假日（[`docs/ai.md`](docs/ai.md#群組近況與假日)）部署後（需 `AI_ENABLED=true`），到 `/logs` 排程分頁確認：`AI group status refresh complete` 的名額、請假人數跟 `@Dobby next` 的卡片一致；`AI holiday refresh complete` 有出現（Pi 連得到假日 API）；群組近況併在「讀取快取重載 × N」裡。再到群組問一次「Dobby 這週還有名額嗎」看回答
 - [ ] Pi `/logs` footer 的「R2 備份」徽章：確認 R2 同步有啟用、最近一次成功（徽章語意見 `docs/logging.md`）。本機 log 只留約 7 天，季末對帳要靠 R2（`/logs` 讀不到 R2，要下載後用 `jq` 查）
 - [ ] 報名／請假 Flex 卡（[ADR 0010](docs/adr/0010-registration-status-flex-card.md)）：另加深色模式；文字疊在照片上仍清楚（深淺色漸層遮罩都看）；底部三顆按鈕 `+1 零打`／`−1 零打`／`請假`
 - [ ] 指令清單 Flex 卡（[ADR 0012](docs/adr/0012-command-list-flex-card.md)）：一般成員和管理員各下一次 `@Dobby 指令`，每列、每顆按鈕都按過；一般成員看不到「管理員專用」區、查詢區第一列是「本週打球資訊」（[ADR 0019](docs/adr/0019-members-verify-timeout-via-next.md)）；「下一季公告草稿」送出的是下一季
@@ -50,7 +51,7 @@
 
 ## 規劃中功能（尚未開發）
 
-- [ ] **AI 人設遇到真的難過的訊息一律沉默** —— `src/services/ai/prompt.ts:42` 允許「簡短關心或 [沉默]」，12-25 實測 `11-sad` 兩個模型 6 次全沉默（`docs/ai-persona/model-test/results/2026-12-25T17-34-05`），規格期待嘴硬但溫柔的一句關心。改 prompt 後要重跑 `run.mjs --v1 --runs 3`
+- [ ] **AI 人設遇到真的難過的訊息一律沉默** —— `src/services/ai/prompt.ts:43` 允許「簡短關心或 [沉默]」，12-25 實測 `11-sad` 兩個模型 6 次全沉默（`docs/ai-persona/model-test/results/2026-12-25T17-34-05`），規格期待嘴硬但溫柔的一句關心。改 prompt 後要重跑 `run.mjs --v1 --runs 3`
 
 - [ ] **AI 召喚時限從各事件開始處理起算，同一個 webhook 裡排後面的召喚可能超過 replyToken 期限** —— `src/handlers/message-handler.ts:74` 的 `receivedAt = Date.now()` 傳進 `src/services/ai/responder.ts` 的 `callAi(..., summon.receivedAt + env.AI_TOTAL_DEADLINE_MS)`。`src/handlers/event-router.ts:9` 逐一 await 同一個 webhook 裡的事件，所以後面的事件開始時，前面的 AI 呼叫可能已經用掉最多 20 秒（`AI_TOTAL_DEADLINE_MS` 預設 20000）。replyToken 在收到 webhook 後約 1 分鐘失效。
     - 是潛在 bug，現在很少發生：同一群的第二則召喚會被 20 秒群組冷卻（`src/services/ai/limits.ts` 的 `GROUP_COOLDOWN_MS`）擋掉，要前一次 AI 呼叫幾乎用滿 20 秒才會放行，第三則才可能超過 1 分鐘；`AI_GROUP_IDS` 只有一個群組時不會有跨群的情況。發生時的樣子：AI 回答了、neurons 也用了，但送不出去，`AI responder` 記 `outcome: reply-failed`。加 AI 群組或調大 `AI_TOTAL_DEADLINE_MS` 會讓機率變高。
@@ -65,6 +66,10 @@
 ---
 
 ## 已知問題（尚未處理）
+
+- [ ] **`src/services/ai/__tests__/conversation-window.test.ts:88` 的效能斷言（每則寫入平均 < 0.1 ms）在機器很忙時掛過一次**（2026-12-27）。load average 約 40 的 8 核 Mac 上跑整套掛了一次（當次平均值沒留下），之後整套 5 次、單檔 30 次都沒重現，原因是機器負載（推論）。CI 沒掛過。
+    - 不是產品問題：忙碌的同一台機器上整套實測平均 16～57 µs；單獨量約 18 µs（上限 30 則時約 10 µs，每次寫入掃的量隨上限變多）。
+    - 如果要處理：CI 上出現時先看斷言訊息裡的平均值。接近上限才值得把 `addToWindow`（`src/services/ai/conversation-window.ts`）的重複掃描併成一次；陷阱：不要只放寬門檻。
 
 - [ ] **`src/routes/__tests__/logs.test.ts` 跑整套測試時偶發逾時，一次掛 2～12 個。**（2026-10-04 發現，還沒分析；commit 前 hook `.claude/hooks/pre-commit-check.sh` 和 CI `.github/workflows/ci.yml` 先用「失敗重跑一次」吸收，修好後兩處都拿掉）
     - 現象：`npx vitest run --dir src` 跑約 15 次，有 3 次這支檔案的測試超過 vitest 預設 5 秒逾時（`Error: Test timed out in 5000ms`），每次掛的不一樣，例如第 1123 行 `shows a short request-body summary…`、第 1020 行 `shows lagMs in the 起點 step note…`、第 1037 行 `renders a service-restart boundary marker…`。單獨跑這支（83 個測試）約 0.34 秒，從沒失敗。同一天另有一次 `src/__tests__/logs-auth.test.ts` 的 `GET /logs > accepts requests with the correct Bearer token` 失敗（也打 `/logs`，失敗訊息沒保留），可能是同一問題。

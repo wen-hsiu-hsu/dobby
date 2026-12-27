@@ -22,7 +22,7 @@ AI 人設功能的主文件，只寫已經落地的部分；規格和 v1 範圍�
 
 ## 限制
 
-`limits.ts`，全在記憶體，重啟就清空。依序檢查，任一不過就不回（括號是 log 的 `reason`）：
+`limits.ts`。次數、冷卻、額度狀態和最近的 AI 回覆 ID 存在[狀態檔](#狀態檔)，重啟後沿用；「處理中」只在記憶體。依序檢查，任一不過就不回（括號是 log 的 `reason`）：
 
 1. LINE 重送的事件（`redelivery`）
 2. 當天額度已用完（`quota-exhausted`，見下節）
@@ -42,7 +42,7 @@ AI 人設功能的主文件，只寫已經落地的部分；規格和 v1 範圍�
 
 ## Prompt 與送出前檢查
 
-`prompt.ts`：system prompt 是[規格](ai-persona/spec-v1.md) 8.1 原文（40 字）。user prompt 只有現在時間、Dobby 最近說過的話（視窗裡的，最多 20 句）、最近 15 則聊天（最後一則是觸發訊息）和結尾指示，不帶任何 LINE ID。每則訊息在 prompt 裡截到 100 字（理由見 ADR 0021「已知取捨」）。
+`prompt.ts`：system prompt 是[規格](ai-persona/spec-v1.md) 8.1 原文（40 字）。user prompt 只有現在時間、群組近況與假日（見下節）、Dobby 最近說過的話（視窗裡的，最多 20 句）、最近 50 則聊天（最後一則是觸發訊息；別人的訊息前面帶台灣時間的日期時刻，例如 `12/27 14:05 阿凱：…`，Dobby 的行不帶）和結尾指示，不帶任何 LINE ID。每則訊息在 prompt 裡截到 100 字（理由見 ADR 0021「已知取捨」）。
 
 `reply-guard.ts` 依序處理模型回覆（括號是丟掉時的 `reason`）：
 
@@ -51,11 +51,18 @@ AI 人設功能的主文件，只寫已經落地的部分；規格和 v1 範圍�
 3. 多行接成一行、去掉 emoji
 4. 超過 40 字時在 40 字內最後一個「。！？…」截斷，剩不到 6 字就不回（`guard-too-long`）
 5. 簡體字加中國用語命中 2 個以上就不回（`guard-simplified`）。字表照搬 `model-test/run.mjs`，其中「迎」繁體也用，算一個命中
-6. 跟視窗裡 Dobby 的話 bigram Jaccard ≥ 0.6 就不回（`guard-similar`）
+6. 跟視窗裡 Dobby 最近 20 句（跟 prompt 裡要模型避開的句數相同）的任一句 bigram Jaccard ≥ 0.6 就不回（`guard-similar`）
 
 回覆帶引用（quoteToken）。送成功的回覆寫進視窗，LINE 的訊息 ID 記在「最近的 AI 回覆」（最多 50 筆、24 小時）供第 4 種召喚判斷。
 
 AI 呼叫的時限 `AI_TOTAL_DEADLINE_MS` 從事件開始處理起算；查完發話者之後，AI 路徑不等 Notion。
+
+## 群組近況與假日
+
+召喚時 prompt 的「目前狀態」在現在時間後面多出這幾行。資料由排程算好放在記憶體（`src/services/ai/context.ts`），召喚路徑不打 Notion 也不打外部 API；抓取時間和失敗處理見 [schedulers.md](schedulers.md#ai-群組近況與假日)。重啟後到第一次抓到之前沒有這幾行。
+
+- 群組近況：「下次打球：1/2（六），零打剩 3 個名額，請假 2 人。」，場地暫停週是「這週六場地暫停，不打球。」。只有數字，沒有人名。超過 1 小時沒更新成功，或下週六查不到活動／季資料時，這行不放。
+- 假日：今天起 30 天內（含第 30 天）的假日併成一行「近期假日：1/1（五）中華民國開國紀念日」；`補行上班日` 另外一行「1/9（六）補行上班」。沒有就不放。
 
 ## Log
 
@@ -69,9 +76,9 @@ AI 呼叫的時限 `AI_TOTAL_DEADLINE_MS` 從事件開始處理起算；查完�
 CF_ACCOUNT_ID=... CF_API_TOKEN=... npx tsx docs/ai-persona/model-test/run.mjs --v1 --models qwen,gemma
 ```
 
-## 短期對話視窗
+## 對話紀錄（視窗）
 
-`src/services/ai/conversation-window.ts`，只在記憶體，重啟就清空。
+`src/services/ai/conversation-window.ts`，存在[狀態檔](#狀態檔)，重啟後讀回。
 
 **誰會被寫進去**：`AI_ENABLED=true`、來源是群組、群組 ID 在 `AI_GROUP_IDS` 的文字訊息，以及 Dobby 自己的 AI 回覆（`isDobby`）。管理員的聊天也寫。`@Dobby` 開頭但不是已知指令的訊息去掉 `@Dobby` 後寫入。私訊、聊天室（room）、已知的 `@Dobby` 指令和指令的回覆、非文字訊息、沒有 userId 的訊息、查 USERS 失敗的訊息都不寫。
 
@@ -79,8 +86,17 @@ CF_ACCOUNT_ID=... CF_API_TOKEN=... npx tsx docs/ai-persona/model-test/run.mjs --
 
 **重送不重複**：同一個 `messageId` 已在視窗裡就不再寫（LINE 重送事件時會發生）。
 
-**上限**：每群最近 30 則，超過 2 小時的讀不到（下次寫入該群時移除）。
+**上限**：每群最近 200 則，超過 90 天的讀不到（下次寫入該群時移除）。
 
 **PII 清理**（`pii-scrub.ts`，寫入前做）：網址（有 `http(s)://`、`www.` 開頭，或網域後面接路徑；`google.com` 這種裸網域不換）換成 `[網址]`、Email 換成 `[Email]`、台灣手機（`09xx-xxx-xxx`）和市話換成 `[電話]`（`1800-2000`、`12/05` 這類時間日期不換）、連續 8 位以上數字換成 `[數字]`。只清 `text`，不清 `name`。
 
-**收回訊息不處理**：`unsend` 事件不會動視窗，收回的訊息照樣留到被擠出 30 則或超過 2 小時。
+**收回訊息不處理**：`unsend` 事件不會動視窗，收回的訊息照樣留到被擠出 200 則，或超過 90 天後該群有新訊息時移除。
+
+## 狀態檔
+
+`src/services/ai/state-store.ts`。上面的限制狀態和每群的對話紀錄寫在一個 JSON 檔 `AI_STATE_PATH`（預設 `/app/data/dobby-ai-state.json`，docker volume `data`），帶 `version` 欄位。設計理由見 [ADR 0023](adr/0023-ai-state-file.md)。
+
+- 有改動後 2 秒內寫一次（先寫 `.tmp` 再 rename）；SIGTERM／SIGINT 時在結束前再寫一次。
+- `AI_ENABLED=true` 時啟動讀一次；`false` 時不讀也不寫。
+- 檔案壞掉、版本或格式不對、讀不到：記 warn（`AI state invalid, starting empty`／`AI state unreadable, starting empty`）從空狀態開始。寫不進去記 warn `AI state write failed`。
+- 內容有群組聊天原文和 LINE ID：不進 `/logs`、git、任何備份。

@@ -50,6 +50,7 @@ const envSchema = z.object({
   AI_FALLBACK_MODEL: z.string().min(1).default('@cf/qwen/qwen3.8-27b'),
   AI_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
   AI_TOTAL_DEADLINE_MS: z.coerce.number().int().positive().default(20000),
+  AI_STATE_PATH: z.string().min(1).default('/app/data/dobby-ai-state.json'),
 });
 
 // R2 四個核心變數（帳號、金鑰、bucket）必須「全部有值」或「全部沒值」——

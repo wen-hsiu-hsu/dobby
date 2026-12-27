@@ -1,6 +1,6 @@
 # 排程任務
 
-系統有三個定時排程任務，在 `src/index.ts` 啟動時初始化。
+定時排程任務都在 `src/index.ts` 啟動時初始化。
 
 ## 每週打球資訊推播
 
@@ -98,3 +98,21 @@
 - 兩邊都成功才記 info `Read cache refresh complete`，筆數放在 `entries: { users, people }` 物件裡。不放成頂層數字欄位，是因為 `/logs` 會把兩個以上的頂層數字畫成批次比例條，「users 對 people」的比例沒有意義。
 - 上一輪還沒跑完時，這一輪直接跳過，不會疊兩輪。
 - `/logs` 的「清除快取」按鈕（`clearAndReloadReadCaches`）會清空快取後立刻跑一輪。如果剛好有一輪正在跑，會先等它結束：那一輪是清除前開始的，結果會被丟掉，所以要再自己重跑一輪。
+
+---
+
+## AI 群組近況與假日
+
+**觸發時間：** 只在 `AI_ENABLED=true` 時啟動。兩件事啟動時都先跑一次；之後群組近況每 10 分鐘（`setInterval`），假日每天 00:05（Asia/Taipei）。
+
+**實作：** `src/schedulers/ai-context-refresh.ts`。結果放進 prompt 的樣子見 [ai.md](ai.md#群組近況與假日)。
+
+- 群組近況：`getEventOccupancy(下週六)`，跟 `next` 用同一個 helper。每輪 2 個 Notion 請求（行事曆、季租各一）；行事曆 `請假人` 或季租 `報名人` 回傳剛好 25 筆時各多打分頁請求。沒有用快取：行事曆刻意不快取，季資料快取只有 60 秒（[ADR 0020](adr/0020-pre-lock-read-cache.md)）。
+- 假日：新北市政府假日 API（`data.ntpc.gov.tw`，端點在 `src/services/ai/holidays.ts`），是 LINE、Notion、Cloudflare 以外唯一的外部 API，逾時 10 秒。
+  - 一定要帶 `size=1000`，預設一頁 30 筆，只拿得到 1～3 月。
+  - 篩選在程式裡做：`$filter` 加中文條件會被防火牆擋下。
+  - 被擋時回的是 HTTP 200 加 HTML 頁面，所以回應一定要解析成 JSON 陣列才算成功。
+  - 12 月抓當年和隔年，其他月只抓當年。隔年還沒公布時回 `[]`，不算錯誤。
+  - 丟掉 `星期六、星期日` 和軍人節（只有軍人放假）。名稱用 `name`，`補假` 這類 `name` 是 null 的改用 `description`。
+- 失敗時兩者都沿用上一次的結果，記一行 warn `AI group status refresh failed`／`AI holiday refresh failed`。假日要等隔天 00:05 或重啟才會再抓。
+- 每次執行包在 `runWithContext` 裡，`/logs` 上是「排程」卡片，「來自」顯示 `group-status-refresh`／`holiday-refresh`。成功的群組近況跟讀取快取重載折疊在一起（[logging.md](logging.md#連續-r2-同步讀取快取重載折疊成一列)）。

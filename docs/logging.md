@@ -11,7 +11,7 @@
 - **全部**：所有事件，由新到舊排列。
 - **需要注意**：只顯示狀態不是「完成」的事件（降級／警告／失敗）。
 - **訊息**：LINE 事件觸發的事件——指令、一般對話、成員加入都算在內。
-- **排程**：排程觸發的事件（`weekly-push`/`display-name-update`，以及有寫出 log 的 R2 同步，見下方「事件種類」）。
+- **排程**：排程觸發的事件（`weekly-push`/`display-name-update`、讀取快取重載、AI 群組近況與假日，以及有寫出 log 的 R2 同步，見下方「事件種類」）。
 - **系統**：跟任何一次事件處理都無關的系統層級訊息（例如 webhook 簽章驗證失敗、log-cleanup 刪除舊 log 檔、背景作業 `.catch` 記下的錯誤）。
 
 每個分頁標籤上都有一個小徽章顯示該分類目前的事件筆數（例如「全部 4」「需要注意 0」），跟卡片本身一樣是伺服器端算好的、對應目前的 `?days=` 讀取範圍，不會隨搜尋框輸入即時更新（搜尋只在前端顯示/隱藏卡片，不重新計算徽章數字）。日誌量大時（徽章數字變長）五個標籤可能塞不進 400px 的側欄寬度，這時分頁列會改成橫向捲動，而不是把文字拆成兩行；捲得動的時候右側會淡入一個漸層提示，滑到底或原本就放得下就不會顯示。
@@ -22,7 +22,7 @@
 
 ## 有新 log 時的提示
 
-頁面不會自動輪詢重畫整份清單（避免使用者正在看的事件被換掉），但右上角「重新整理」按鈕會每 20 秒用既有的 `?format=text` 端點（見下方「精簡純文字匯出」）比對最新一筆事件有沒有變化，有的話按鈕會變色並加上「（有新 log）」文字提示。比對時會跳過成功的 R2 同步、讀取快取重載（`[排程/完成]` 且標題是 `R2 log sync complete`／`Read cache refresh complete` 的那行）跟「…還有 N 筆」那行——兩者都每 15 分鐘一輪，算進去的話按鈕幾乎永遠亮著。這些後綴字串要跟 `renderEventListText()` 的行格式對得上，改行格式時記得一起看 `POLL_IGNORED_LINE_SUFFIXES`。這只是提示，實際重新整理仍要使用者自己按下去；分頁切到背景（`document.hidden`）時會跳過這次檢查。
+頁面不會自動輪詢重畫整份清單（避免使用者正在看的事件被換掉），但右上角「重新整理」按鈕會每 20 秒用既有的 `?format=text` 端點（見下方「精簡純文字匯出」）比對最新一筆事件有沒有變化，有的話按鈕會變色並加上「（有新 log）」文字提示。比對時會跳過成功的 R2 同步、讀取快取重載、AI 群組近況（`[排程/完成]` 且標題是 `R2 log sync complete`／`Read cache refresh complete`／`AI group status refresh complete` 的那行）跟「…還有 N 筆」那行——這些每 10～15 分鐘一輪，算進去的話按鈕幾乎永遠亮著。這些後綴字串要跟 `renderEventListText()` 的行格式對得上，改行格式時記得一起看 `POLL_IGNORED_LINE_SUFFIXES`。這只是提示，實際重新整理仍要使用者自己按下去；分頁切到背景（`document.hidden`）時會跳過這次檢查。
 
 ## 讀取範圍與載入效能
 
@@ -39,7 +39,7 @@
 | 指令 | 有 `Processing event`（`type: 'message'`），且 info 摘要 `Message classified` 的 `isCommand` 是 `true`（`parseCommand()` 只對不是 `@Dobby` 開頭的文字回 `null`，打錯的指令仍算指令，是 `commandType: 'unknown'`，AI 群組裡它是召喚，見 [ai.md](ai.md)）。舊 log 檔沒有這行時，改看底下有沒有 `Routing command` 或 `Message looks like command but failed to parse`（見下方說明） | 訊息 |
 | 對話 | 有 `Processing event`（`type: 'message'`），但不是指令（移除前的關鍵字自動回覆也屬於這類，見 [ADR 0022](adr/0022-remove-keyword-auto-reply.md)）。`message-handler.ts` 直接略過的訊息（`Message ignored: not text`、`Message ignored: no userId`）也算對話 | 訊息 |
 | 加入 | `Processing event` 的 `type` 是 `join` 或 `memberJoined` | 訊息 |
-| 排程 | 沒有 `Processing event`，但有 `reqId`——`weekly-push.ts`/`display-name-update.ts`/`read-cache-refresh.ts` 各自用 `runWithContext` 包住整次執行；R2 同步的 `uploadAllLogs()`（`log-upload.ts`，含 graceful shutdown 那次）也一樣（見下方「排程事件的 reqId」） | 排程 |
+| 排程 | 沒有 `Processing event`，但有 `reqId`——`weekly-push.ts`/`display-name-update.ts`/`read-cache-refresh.ts`/`ai-context-refresh.ts` 各自用 `runWithContext` 包住整次執行；R2 同步的 `uploadAllLogs()`（`log-upload.ts`，含 graceful shutdown 那次）也一樣（見下方「排程事件的 reqId」） | 排程 |
 | 系統 | 完全沒有 `reqId`，且不是伺服器生命週期訊息（見下方「服務重啟分隔線」；排程啟動時各記一次的 `... scheduler started` 也算生命週期訊息，不會變成卡片）。有專屬文案的有三種：LINE webhook 簽章驗證失敗（`index.ts` 的全域錯誤處理，發生在事件處理、也就是 reqId 產生之前，真正的異常）、`webhook.ts` 一次收到兩筆以上事件時的批次提示（正常、預期內的情況，不是錯誤）、`log-upload.ts` 在 R2 未設定時於啟動時記一次的提示（debug 層，非錯誤）。其他沒有 reqId 的訊息——例如 `log-cleanup.ts` 的 `Deleted old log file`、錯誤處理的 `.catch` 記下的 `Log cleanup run failed`/`R2 log sync run failed`/`R2 log sync on shutdown failed`/`Error processing events`、`index.ts` 的 `Unhandled request error`、`crash-handlers.ts` 在 process crash 前記的 fatal（見 `docs/overview.md`「日誌」小節）——會退回通用文案：「來自」顯示「（未知系統來源）」，「來源」顯示中性的「未知」 | 系統 |
 
 **指令 vs 對話靠 `message-handler.ts` 的 info 摘要 `Message classified` 判斷，`LOG_LEVEL=info` 下也準確。** 這行在訊息處理的所有分支之前記（包括 USERS 查詢失敗這個提早 return 的分支），欄位是 `isCommand`，指令另外有 `commandType`。2026-10-04 之前的 log 另有 `parsed` 欄位，但它永遠是 `true`（`parseCommand()` 從來沒對 `@Dobby` 開頭的文字回過 `null`），已拿掉。依 [ADR 0005](adr/0005-purpose-context-layered-on-reqid.md)，這行不含訊息原文，也不含 userId。
@@ -57,7 +57,7 @@
 
 - **標題**：訊息類事件用 `Processing event detail`（debug 層）解析出的指令/對話文字加引號；加入事件顯示事件類型；排程/系統事件用它自己的摘要 log 訊息名稱當標題：排程事件優先取符合 `SCHEDULE_ORIGIN_MARKERS` 的那一行（訊息相等，或以「標記:」開頭），找不到才取第一筆單行 log——共用 service 可能在排程摘要之前記 info（例如 `Event occupancy unavailable…`），直接取第一筆會讓週報中止事件的標題變成那一行。
 - **來源**：訊息類事件顯示群組／多人聊天室／1 對 1；排程顯示「排程 · cron」；系統事件依訊息各自顯示（對照 `src/routes/logs.ts` 的 `SYSTEM_EVENT_INFO`）：webhook 簽章驗證失敗跟批次提示是「HTTP · POST /webhook」，R2 未設定的啟動提示是「啟動 · log-upload.ts」，其他沒有專屬文案的訊息顯示中性的「未知」（這類訊息多半不是 HTTP 請求來的，例如 log-cleanup 或背景作業的 `.catch`，不猜成 `POST /webhook`）。
-- **來自**（詳情頁欄位）：有 `AI responder` 這行的事件（AI 召喚，欄位見 [ai.md](ai.md)）一律顯示「AI 召喚」。其他指令類事件顯示 `Message classified` 的 `commandType`；舊 log 檔沒有這行時改用 `Routing command` 的 `command.type`（debug 層才有，否則顯示「（未知，需要 LOG_LEVEL=debug）」）；對話顯示「對話（非指令）」；加入顯示事件類型（`join`/`memberJoined`）；排程顯示排程檔案的短名稱（`weekly-push`/`display-name-update`/`log-upload`，靠比對已知的摘要 log 訊息辨認，猜不到就顯示「排程作業」）；系統事件依訊息顯示各自的文案（對照 `src/routes/logs.ts` 的 `SYSTEM_EVENT_INFO`，例如簽章驗證失敗是「index.ts 錯誤處理」、批次提示是 `webhook.ts`、R2 未設定提示是 `log-upload.ts`），未知訊息顯示「（未知系統來源）」。
+- **來自**（詳情頁欄位）：有 `AI responder` 這行的事件（AI 召喚，欄位見 [ai.md](ai.md)）一律顯示「AI 召喚」。其他指令類事件顯示 `Message classified` 的 `commandType`；舊 log 檔沒有這行時改用 `Routing command` 的 `command.type`（debug 層才有，否則顯示「（未知，需要 LOG_LEVEL=debug）」）；對話顯示「對話（非指令）」；加入顯示事件類型（`join`/`memberJoined`）；排程顯示排程的短名稱（`weekly-push`/`display-name-update`/`log-upload`/`group-status-refresh`/`holiday-refresh` 等，靠比對已知的摘要 log 訊息辨認，猜不到就顯示「排程作業」）；系統事件依訊息顯示各自的文案（對照 `src/routes/logs.ts` 的 `SYSTEM_EVENT_INFO`，例如簽章驗證失敗是「index.ts 錯誤處理」、批次提示是 `webhook.ts`、R2 未設定提示是 `log-upload.ts`），未知訊息顯示「（未知系統來源）」。
 - **狀態**（完成／完成（有降級）／警告／失敗）：見下一節。
 
 ## 狀態判定：完成／降級／警告／失敗
@@ -152,22 +152,22 @@ Notion API 回應 429（rate limit）時程式會自動重試，同一次呼叫�
 
 ## reqId 分組／排程事件的 reqId
 
-事件分組底層是 `request-context.ts` 的 `runWithContext`：同一次事件處理過程中所有 log 都會自動帶上同一個 `reqId`（見 `docs/architecture.md` 的「Request Correlation ID」小節）。`weekly-push.ts`/`display-name-update.ts`/`read-cache-refresh.ts` 這幾個排程也各自用 `runWithContext` 包住整次執行，所以每次排程執行也會有自己專屬的 reqId、在 `/logs` 頁面上變成一個獨立的「排程」事件，不會跟其他次執行、或其他排程的 log 混在同一組。
+事件分組底層是 `request-context.ts` 的 `runWithContext`：同一次事件處理過程中所有 log 都會自動帶上同一個 `reqId`（見 `docs/architecture.md` 的「Request Correlation ID」小節）。`weekly-push.ts`/`display-name-update.ts`/`read-cache-refresh.ts`/`ai-context-refresh.ts` 這幾個排程也各自用 `runWithContext` 包住整次執行，所以每次排程執行也會有自己專屬的 reqId、在 `/logs` 頁面上變成一個獨立的「排程」事件，不會跟其他次執行、或其他排程的 log 混在同一組。
 
 R2 同步的 `uploadAllLogs()`（`src/utils/log-upload.ts`）也包在 `runWithContext` 裡，週期性同步跟 graceful shutdown 前多跑的那一次都一樣。只要那一輪有寫出 log——失敗時的 warn/error（例如 `Failed to upload log file to R2, skipping`、`R2 log sync failed: ...`），或 `LOG_LEVEL=debug` 下每輪都會記的 `R2 log sync complete`——就會變成一個「排程」事件：來源顯示「排程 · cron」，「來自」顯示 `log-upload`（`SCHEDULE_ORIGIN_MARKERS` 收錄了 `R2 log sync complete` 跟上面幾種失敗訊息；在 `runWithContext` 外面記的 `R2 log sync run failed`（`log-upload.ts` 的 `.catch`）跟 `R2 log sync on shutdown failed`（`graceful-shutdown.ts`）沒有 reqId，歸在「系統」）。成功的那幾輪在列表上會被折疊，見下方「連續 R2 同步、讀取快取重載折疊成一列」。切到 `LOG_LEVEL=info` 時，同步成功的那一輪不寫任何 log，不會出現卡片。
 
-完全沒有 reqId 的 log 分兩種處理：伺服器生命週期訊息（`Server started`/`Received shutdown signal, closing server`/`Server closed, exiting`/`Graceful shutdown timed out, forcing exit`/`Shutdown already in progress, ignoring signal`/`Weekly push scheduler started`/`Display name update scheduler started`/`Read cache refresh scheduler started`）不會列成事件，其中重啟相關的會被拼成下面說的「服務重啟」分隔線；其餘的每一筆各自獨立變成一個「系統」事件，不會因為都沒有 reqId 就被合併成同一筆——有專屬文案的是 webhook 簽章驗證失敗、webhook 一次收到多筆事件、R2 未設定的啟動提示三種，其他（log-cleanup、錯誤處理的 `.catch` 等）退回通用文案，見上方分類表。
+完全沒有 reqId 的 log 分兩種處理：伺服器生命週期訊息（`Server started`/`Received shutdown signal, closing server`/`Server closed, exiting`/`Graceful shutdown timed out, forcing exit`/`Shutdown already in progress, ignoring signal`/`Weekly push scheduler started`/`Display name update scheduler started`/`Read cache refresh scheduler started`/`AI context refresh scheduler started`）不會列成事件，其中重啟相關的會被拼成下面說的「服務重啟」分隔線；其餘的每一筆各自獨立變成一個「系統」事件，不會因為都沒有 reqId 就被合併成同一筆——有專屬文案的是 webhook 簽章驗證失敗、webhook 一次收到多筆事件、R2 未設定的啟動提示三種，其他（log-cleanup、錯誤處理的 `.catch` 等）退回通用文案，見上方分類表。
 
 ## 連續 R2 同步、讀取快取重載折疊成一列
 
-`LOG_LEVEL=debug` 下每一輪 R2 同步都是一張排程卡片，每 15 分鐘一張，一天將近 100 張，真正的指令卡片會被淹沒。讀取快取重載（`docs/schedulers.md`「讀取快取重載」）也是每 15 分鐘一張，而且 info 層就有（每輪都有 Notion 呼叫）。列表上連續 2 張以上同一種的成功卡片會折疊成一列摘要（「R2 備份同步 × N」或「讀取快取重載 × N」＋時間範圍＋「全部成功」），點一下就展開成原本的個別卡片（縮排顯示），每張一樣能點開看時間軸，再點摘要列會收合回去。
+`LOG_LEVEL=debug` 下每一輪 R2 同步都是一張排程卡片，每 15 分鐘一張，一天將近 100 張，真正的指令卡片會被淹沒。讀取快取重載（`docs/schedulers.md`「讀取快取重載」）也是每 15 分鐘一張，而且 info 層就有（每輪都有 Notion 呼叫）。列表上連續 2 張以上同一種的成功卡片會折疊成一列摘要（「R2 備份同步 × N」或「讀取快取重載 × N」＋時間範圍＋「全部成功」），點一下就展開成原本的個別卡片（縮排顯示），每張一樣能點開看時間軸，再點摘要列會收合回去。AI 群組近況（每 10 分鐘，見 `docs/schedulers.md`）算在「讀取快取重載」這一種：分成兩種的話它們交錯出現，相鄰的同類卡片太少，幾乎折不起來。
 
 - **只是畫面上的折疊**：log 檔、`buildEvents()`、`?format=text` 匯出、分頁徽章數字都照舊逐筆計算。伺服器端只替可折疊的卡片加上 `data-merge="r2-sync"`／`data-merge="read-cache-refresh"`（`eventMergeKey()`，「來自」跟折疊種類的對照在 `MERGEABLE_ORIGINS`，種類跟顯示名稱對照在 `MERGE_LABELS`），真正把卡片包成一串的是前端的 `regroupMerges()`。
-- **哪些會被收進去**：只有「來自」是 `log-upload` 或 `read-cache-refresh`、而且狀態是「完成」的排程事件；兩種各自成串，不會混在一起。某個檔案上傳失敗、或某張表重載失敗的那一輪是「警告」，不會被收進去，而且會打斷一串、照常單獨顯示。`weekly-push`/`display-name-update` 一天或一週才跑一次，不折疊。
+- **哪些會被收進去**：只有「來自」是 `log-upload`、`read-cache-refresh` 或 `group-status-refresh`、而且狀態是「完成」的排程事件；R2 同步自己成串，後兩者合成一串。某個檔案上傳失敗、某張表重載失敗、或群組近況讀取失敗的那一輪不是「完成」，不會被收進去，而且會打斷一串、照常單獨顯示。`weekly-push`/`display-name-update` 一天或一週才跑一次，不折疊。
 - **每次篩選都重新計算**：切分頁或搜尋之後，會用「目前看得到的卡片」重新分串。被篩選藏起來的卡片不會打斷一串，所以在「排程」分頁裡，原本被指令隔開的好幾串會接成一串。搜尋到只剩一張時就不折疊。服務重啟分隔線會打斷一串，不會跨過重啟合併。
 - **展開狀態記在成員卡片上**：重新分串後，只要新的一串裡有任何一張之前展開過，就維持展開。切分頁或搜尋後，如果目前選中的卡片被收進某一串，那一串會自動展開；自己按「收合」則照樣收起來。
 - **時間範圍**：摘要列顯示最舊到最新一張的時間。同一天內只顯示 `HH:MM–HH:MM`；跨日（例如 7 天範圍的「排程」分頁）會帶上日期 `MM-DD HH:MM–MM-DD HH:MM`，避免誤讀成只過了幾分鐘。
-- **「有新 log」輪詢**：成功的 R2 同步、讀取快取重載都不算新 log（`POLL_IGNORED_LINE_SUFFIXES`）。如果清單前 50 行全是這兩種，找不到可比對的行，這一輪就跳過、不亮提示（見上方「有新 log 時的提示」）。
+- **「有新 log」輪詢**：成功的 R2 同步、讀取快取重載、AI 群組近況都不算新 log（`POLL_IGNORED_LINE_SUFFIXES`）。如果清單前 50 行全是這幾種，找不到可比對的行，這一輪就跳過、不亮提示（見上方「有新 log 時的提示」）。
 
 ## 服務重啟分隔線
 

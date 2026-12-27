@@ -15,7 +15,7 @@ describe('model-test/run.mjs --v1', () => {
 
     expect(system).toContain(systemPrompt());
     expect(user).toContain('現在時間：12/23（三）20:15');
-    expect(user).toContain('20:14 阿明：今天好無聊\n20:15 阿明：你在幹嘛\n');
+    expect(user).toContain('12/23 20:14 阿明：今天好無聊\n12/23 20:15 阿明：你在幹嘛\n');
     expect(user).not.toContain('心情');
   }, 30_000);
 });

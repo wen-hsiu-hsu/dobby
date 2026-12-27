@@ -8,6 +8,7 @@ import { webhookRouter } from './routes/webhook.js';
 import { createLogsRouter } from './routes/logs.js';
 import { logFatalAndExit, registerCrashHandlers } from './utils/crash-handlers.js';
 import { createGracefulShutdown } from './utils/graceful-shutdown.js';
+import { flushAiState, loadAiState } from './services/ai/state-store.js';
 
 // We anchor LOG_DIR here — the single entry point — rather than in each
 // util module, and pass it down as a parameter to everything that needs it.
@@ -72,11 +73,14 @@ if (env.NODE_ENV !== 'test') {
     const { startLogUpload, uploadAllLogs } = await import('./utils/log-upload.js');
     startLogUpload(LOG_DIR);
 
+    // 要在 listen 之前：第一個事件進來時，冷卻和對話紀錄已經讀回來了。
+    if (env.AI_ENABLED) loadAiState(env.AI_STATE_PATH);
+
     const server = app.listen(env.PORT, () => {
       logger.info({ port: env.PORT }, 'Server started');
     });
 
-    const gracefulShutdown = createGracefulShutdown(server, () => uploadAllLogs(LOG_DIR));
+    const gracefulShutdown = createGracefulShutdown(server, () => uploadAllLogs(LOG_DIR), flushAiState);
 
     process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
     process.on('SIGINT', () => gracefulShutdown('SIGINT'));
@@ -84,9 +88,11 @@ if (env.NODE_ENV !== 'test') {
     const { startWeeklyPush } = await import('./schedulers/weekly-push.js');
     const { startDisplayNameUpdate } = await import('./schedulers/display-name-update.js');
     const { startReadCacheRefresh } = await import('./schedulers/read-cache-refresh.js');
+    const { startAiContextRefresh } = await import('./schedulers/ai-context-refresh.js');
     startWeeklyPush();
     startDisplayNameUpdate();
     startReadCacheRefresh();
+    startAiContextRefresh();
   })().catch((err: unknown) => {
     // 啟動做到一半失敗（例如某個動態 import 丟例外），服務可能只起了一部分
     // （排程沒啟動、或還沒 listen），不要帶著半套狀態繼續跑。

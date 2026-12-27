@@ -11,14 +11,16 @@ export interface ClosableServer {
 }
 
 /**
- * 記最後一行 log、flush 進檔案，再 `process.exit(code)`。
+ * 存狀態、記最後一行 log、flush 進檔案，再 `process.exit(code)`。
  *
  * 正式環境的檔案 stream 是非同步寫入，不 flush 直接 exit 會丟掉還在排隊的行
  * （含剛記的這一行，見 `flushLogsSync` 的註解）。記 log 或 flush 丟例外都照樣
  * flush／exit：關機路徑的最後一步不能卡住。
  */
-function logFlushAndExit(log: () => void, code: number): void {
+function logFlushAndExit(log: () => void, code: number, flushState: () => void): void {
   try {
+    // 放在 flushLogsSync 之前，寫入失敗的 warn 才進得了 log 檔。
+    flushState();
     log();
   } finally {
     try {
@@ -32,10 +34,16 @@ function logFlushAndExit(log: () => void, code: number): void {
 /**
  * 建立 SIGTERM／SIGINT 的處理函式：先多同步一次 log（`syncLogs`，最多等 5 秒），
  * 再 `server.close()`，關完 `process.exit(0)`；整個流程超過 10 秒就 `process.exit(1)`。
+ * 兩條結束路徑都先同步呼叫 `flushState`：放在最後而不是收到訊號時，是因為 server 在
+ * 同步 log 的那幾秒還在收 webhook。
  *
  * 從 `index.ts` 抽出來是為了能測試：`index.ts` 在 `NODE_ENV=test` 不會跑啟動流程。
  */
-export function createGracefulShutdown(server: ClosableServer, syncLogs: () => Promise<void>): (signal: string) => void {
+export function createGracefulShutdown(
+  server: ClosableServer,
+  syncLogs: () => Promise<void>,
+  flushState: () => void = () => {},
+): (signal: string) => void {
   let shuttingDown = false;
   return (signal) => {
     // 只跑一次：SIGTERM 之後又收到 SIGINT（例如手動 Ctrl+C）時，第二次的
@@ -49,7 +57,7 @@ export function createGracefulShutdown(server: ClosableServer, syncLogs: () => P
     logger.info({ signal }, 'Received shutdown signal, closing server');
 
     const forceExitTimer = setTimeout(() => {
-      logFlushAndExit(() => logger.error('Graceful shutdown timed out, forcing exit'), 1);
+      logFlushAndExit(() => logger.error('Graceful shutdown timed out, forcing exit'), 1, flushState);
     }, FORCE_EXIT_TIMEOUT_MS);
     forceExitTimer.unref();
 
@@ -67,7 +75,7 @@ export function createGracefulShutdown(server: ClosableServer, syncLogs: () => P
       .finally(() => {
         server.close(() => {
           clearTimeout(forceExitTimer);
-          logFlushAndExit(() => logger.info('Server closed, exiting'), 0);
+          logFlushAndExit(() => logger.info('Server closed, exiting'), 0, flushState);
         });
       });
   };

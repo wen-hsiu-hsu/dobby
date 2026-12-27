@@ -113,6 +113,7 @@ const LIFECYCLE_MESSAGES = new Set([
   'Weekly push scheduler started',
   'Display name update scheduler started',
   'Read cache refresh scheduler started',
+  'AI context refresh scheduler started',
 ]);
 
 function escapeHtml(str: string): string {
@@ -599,6 +600,7 @@ function groupGroupId(group: FlowGroup): string {
 // 整個 mock 掉 log-upload.js，常數會變成 undefined。
 const R2_SYNC_COMPLETE_MSG = 'R2 log sync complete';
 const READ_CACHE_REFRESH_COMPLETE_MSG = 'Read cache refresh complete';
+const GROUP_STATUS_REFRESH_COMPLETE_MSG = 'AI group status refresh complete';
 
 const SCHEDULE_ORIGIN_MARKERS: Array<[string, string]> = [
   ['Starting display name batch update', 'display-name-update'],
@@ -616,6 +618,10 @@ const SCHEDULE_ORIGIN_MARKERS: Array<[string, string]> = [
   ['Read cache cleared from /logs', 'read-cache-clear'],
   [READ_CACHE_REFRESH_COMPLETE_MSG, 'read-cache-refresh'],
   ['Read cache refresh failed', 'read-cache-refresh'],
+  [GROUP_STATUS_REFRESH_COMPLETE_MSG, 'group-status-refresh'],
+  ['AI group status refresh failed', 'group-status-refresh'],
+  ['AI holiday refresh complete', 'holiday-refresh'],
+  ['AI holiday refresh failed', 'holiday-refresh'],
 ];
 
 /**
@@ -637,8 +643,15 @@ function matchesScheduleMarker(msg: string, marker: string): boolean {
  */
 const MERGE_LABELS: Record<string, string> = { 'r2-sync': 'R2 備份同步', 'read-cache-refresh': '讀取快取重載' };
 
-/** 排程來源（SCHEDULE_ORIGIN_MARKERS 的 slug）→ 折疊用的 key。 */
-const MERGEABLE_ORIGINS: Record<string, string> = { 'log-upload': 'r2-sync', 'read-cache-refresh': 'read-cache-refresh' };
+/**
+ * 排程來源（SCHEDULE_ORIGIN_MARKERS 的 slug）→ 折疊用的 key。AI 群組近況每 10 分鐘重讀一次
+ * Notion，跟讀取快取重載共用 key：分開的話兩種交錯出現，相鄰的同類卡片太少，幾乎折不起來。
+ */
+const MERGEABLE_ORIGINS: Record<string, string> = {
+  'log-upload': 'r2-sync',
+  'read-cache-refresh': 'read-cache-refresh',
+  'group-status-refresh': 'read-cache-refresh',
+};
 
 function eventMergeKey(kind: EventKind, origin: string, status: EventStatus): string | null {
   return kind === 'schedule' && status === 'ok' ? (MERGEABLE_ORIGINS[origin] ?? null) : null;
@@ -2019,10 +2032,10 @@ function renderHtml(entries: LogEntry[], days: number, token: string): string {
     // 使用者要看新內容還是得自己按按鈕，只是現在按之前就知道按了有沒有用。
     // 成功的 R2 同步、讀取快取重載（列表上會被折疊的那種）不算「新 log」：
     // 它們每 15 分鐘就來一筆，算進去的話按鈕幾乎永遠亮著，提示就失去意義——
-    // 所以 fingerprint 取的是第一個「不是這兩種成功背景作業」的事件行。後綴
+    // 所以 fingerprint 取的是第一個「不是這幾種成功背景作業」的事件行。後綴
     // 字串要跟 renderEventListText() 的行格式對得上。「…還有 N 筆」那行也
     // 跳過，它的數字會隨同步筆數浮動。
-    const POLL_IGNORED_LINE_SUFFIXES = [${[R2_SYNC_COMPLETE_MSG, READ_CACHE_REFRESH_COMPLETE_MSG]
+    const POLL_IGNORED_LINE_SUFFIXES = [${[R2_SYNC_COMPLETE_MSG, READ_CACHE_REFRESH_COMPLETE_MSG, GROUP_STATUS_REFRESH_COMPLETE_MSG]
       .map((msg) => jsStringLiteral(`\t[${KIND_META.schedule.label}/${STATUS_LABELS.ok}]\t${msg}`))
       .join(', ')}];
     function checkForNewLogs() {
