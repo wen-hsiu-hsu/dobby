@@ -1,3 +1,5 @@
+import { aiState, markDirty } from './state-store.js';
+
 export const DAILY_SUMMON_CAP = 30;
 const USER_COOLDOWN_MS = 60_000;
 const GROUP_COOLDOWN_MS = 20_000;
@@ -25,13 +27,8 @@ export interface SummonAttempt {
   now: number;
 }
 
-// Memory only: a restart forgets the counts, the cooldowns and the exhausted quota.
-const groups = new Map<string, { day: string; count: number; lastAt: number }>();
-const userLastAt = new Map<string, number>();
+// Memory only on purpose: a call running before a restart is gone, so its slot must be free.
 const running = new Set<string>();
-let quotaExhaustedDay: string | undefined;
-let offDutyNoticeDay: string | undefined;
-let replyIds: { id: string; at: number }[] = [];
 
 // UTC dates, because Cloudflare resets the free quota at 00:00 UTC (08:00 in Taipei).
 function utcDay(at: number): string {
@@ -49,21 +46,23 @@ export function claimSummon({ groupId, userId, isRedelivery, now }: SummonAttemp
   if (isRedelivery) return skip('redelivery');
 
   const today = utcDay(now);
-  if (quotaExhaustedDay === today) {
+  const { limits } = aiState();
+  if (limits.quotaExhaustedDay === today) {
     return takeOffDutyNotice(now) ? { action: 'off-duty' } : skip('quota-exhausted');
   }
   if (running.has(groupId)) return skip('in-flight');
 
-  const group = groups.get(groupId);
+  const group = limits.groups[groupId];
   const count = group?.day === today ? group.count : 0;
   if (count >= DAILY_SUMMON_CAP) return skip('daily-cap');
   if (group && now - group.lastAt < GROUP_COOLDOWN_MS) return skip('cooldown-group');
-  const userAt = userLastAt.get(userId);
+  const userAt = limits.users[userId];
   if (userAt !== undefined && now - userAt < USER_COOLDOWN_MS) return skip('cooldown-user');
 
-  groups.set(groupId, { day: today, count: count + 1, lastAt: now });
-  userLastAt.set(userId, now);
+  limits.groups[groupId] = { day: today, count: count + 1, lastAt: now };
+  limits.users[userId] = now;
   running.add(groupId);
+  markDirty();
   return { action: 'call' };
 }
 
@@ -74,38 +73,42 @@ export function releaseSummon(groupId: string): void {
 /** True the first time for that day. */
 export function markQuotaExhausted(at: number): boolean {
   const day = utcDay(at);
-  if (quotaExhaustedDay === day) return false;
-  quotaExhaustedDay = day;
+  const { limits } = aiState();
+  if (limits.quotaExhaustedDay === day) return false;
+  limits.quotaExhaustedDay = day;
+  markDirty();
   return true;
 }
 
 /** True once a day: the caller then owes the group the off-duty line. */
 export function takeOffDutyNotice(at: number): boolean {
   const day = utcDay(at);
-  if (offDutyNoticeDay === day) return false;
-  offDutyNoticeDay = day;
+  const { limits } = aiState();
+  if (limits.offDutyNoticeDay === day) return false;
+  limits.offDutyNoticeDay = day;
+  markDirty();
   return true;
 }
 
 /** Gives the line back after a failed send: nobody saw it, so the next summon still owes it. */
 export function returnOffDutyNotice(): void {
-  offDutyNoticeDay = undefined;
+  delete aiState().limits.offDutyNoticeDay;
+  markDirty();
 }
 
 export function rememberAiReplyId(id: string, now: number): void {
-  replyIds = [...replyIds, { id, at: now }].slice(-MAX_REPLY_IDS);
+  const { limits } = aiState();
+  limits.replyIds = [...limits.replyIds, { id, at: now }].slice(-MAX_REPLY_IDS);
+  markDirty();
 }
 
 export function recentAiReplyIds(now: number): Set<string> {
+  const { replyIds } = aiState().limits;
   return new Set(replyIds.filter((reply) => now - reply.at < REPLY_ID_TTL_MS).map((reply) => reply.id));
 }
 
 /** For tests: all of this is module state. */
 export function resetLimits(): void {
-  groups.clear();
-  userLastAt.clear();
+  aiState().limits = { groups: {}, users: {}, replyIds: [] };
   running.clear();
-  quotaExhaustedDay = undefined;
-  offDutyNoticeDay = undefined;
-  replyIds = [];
 }

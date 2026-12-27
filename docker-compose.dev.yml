@@ -17,6 +17,7 @@ services:
     volumes:
       - .:/app
       - /app/node_modules
+      - data:/app/data
     command: npm run dev
 
   # Tunnels app:3000 to a stable public URL for the LINE webhook.
@@ -31,3 +32,6 @@ services:
       - app
     ports:
       - "4040:4040" # ngrok inspector: http://localhost:4040
+
+volumes:
+  data:

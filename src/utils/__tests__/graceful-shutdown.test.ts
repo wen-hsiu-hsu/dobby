@@ -56,6 +56,33 @@ describe('createGracefulShutdown — normal close', () => {
     ]);
   });
 
+  it('saves state after the last request is done, before the log flush and the exit', async () => {
+    const order: string[] = [];
+    vi.mocked(flushLogsSync).mockImplementation(() => void order.push('flush'));
+    exitSpy.mockImplementation(((code: number) => void order.push(`exit:${code}`)) as never);
+    const server = fakeServer();
+    const flushState = vi.fn(() => void order.push('state'));
+
+    createGracefulShutdown(server, () => Promise.resolve(), flushState)('SIGTERM');
+    await vi.advanceTimersByTimeAsync(0);
+    // 還在收 webhook，這時寫檔會漏掉之後進來的訊息。
+    expect(flushState).not.toHaveBeenCalled();
+
+    server.closeCallback!();
+
+    expect(order).toEqual(['state', 'flush', 'exit:0']);
+  });
+
+  it('saves state on the forced exit too', async () => {
+    const flushState = vi.fn();
+    createGracefulShutdown(fakeServer(), () => Promise.resolve(), flushState)('SIGTERM');
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(flushState).toHaveBeenCalledTimes(1);
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
   it('clears the force-exit timer once the server has closed', async () => {
     const server = fakeServer();
     createGracefulShutdown(server, () => Promise.resolve())('SIGTERM');
