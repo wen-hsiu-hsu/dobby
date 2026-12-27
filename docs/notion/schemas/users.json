@@ -3,7 +3,6 @@
   "name": "USERS",
   "name_en": "USERS",
   "purpose": "追蹤所有曾與 bot 互動的 LINE 使用者，管理權限與群組資訊",
-  "last_updated": "2026-01-18T14:54:26.663Z",
   "properties": {
     "user_id": {
       "type": "title",
@@ -24,26 +23,15 @@
       "type": "multi_select",
       "description": "使用者所在的 LINE 群組 ID 清單，每次互動時自動更新",
       "config": {
-        "options": [
-          {
-            "name": "Ca18e766e2730654fc1ca2573a14e01e2",
-            "color": "default"
-          },
-          {
-            "name": "C9fb61df21d9118e77d6e3065716fc08a",
-            "color": "yellow"
-          },
-          {
-            "name": "Cf231a0c7452e80d80335bf981a77fcf8",
-            "color": "brown"
-          }
-        ]
+        "options_omitted": "選項是 LINE 群組 ID，不寫進 repo"
       }
     },
     "multi-chat": {
       "type": "multi_select",
       "description": "使用者所在的 LINE 聊天室 ID 清單（非群組）",
-      "config": null
+      "config": {
+        "options_omitted": "選項是 LINE 聊天室 ID，不寫進 repo"
+      }
     },
     "Registered name": {
       "type": "relation",
@@ -60,6 +48,11 @@
       "config": {
         "format": "number"
       }
+    },
+    "Created time": {
+      "type": "created_time",
+      "description": "Notion 系統欄位（建立時間），bot 不讀不寫",
+      "config": null
     }
   }
 }

@@ -3,7 +3,6 @@
   "name": "行事曆",
   "name_en": "Calendar",
   "purpose": "每週打球活動的紀錄，是報名系統的核心資料來源",
-  "last_updated": "2026-01-18T14:54:25.745Z",
   "properties": {
     "名稱": {
       "type": "title",
@@ -20,10 +19,22 @@
       "description": "活動類型。'打球暫停' 時報名會被拒絕，推播顯示暫停",
       "config": {
         "options": [
-          { "name": "繳費", "color": "orange" },
-          { "name": "報名", "color": "yellow" },
-          { "name": "打球", "color": "blue" },
-          { "name": "打球暫停", "color": "red" }
+          {
+            "name": "繳費",
+            "color": "orange"
+          },
+          {
+            "name": "報名",
+            "color": "yellow"
+          },
+          {
+            "name": "打球",
+            "color": "blue"
+          },
+          {
+            "name": "打球暫停",
+            "color": "red"
+          }
         ]
       }
     },
@@ -46,7 +57,9 @@
     "零打": {
       "type": "multi_select",
       "description": "本週補位名單。命名規則：季租成員的朋友為 '{姓名}的朋友'，一般人為 '{姓名}'",
-      "config": null
+      "config": {
+        "options_omitted": "選項是來賓姓名，不寫進 repo"
+      }
     },
     "季度": {
       "type": "relation",
