@@ -16,9 +16,9 @@ AI 人設功能的主文件，只寫已經落地的部分；規格和 v1 範圍�
 1. `@Dobby` 開頭但不是已知指令。`@Dobby` 單獨一個字仍是自我介紹
 2. 句子中間 @Dobby（LINE 的 mention，`isSelf`）
 3. 文字含 `dobby`（不分大小寫）或「多比」。前綴大小寫不對的 `@dobby +1` 不是指令，也走這條
-4. 引用 Dobby 的 AI 回覆（含下班台詞）。引用指令卡片、自動回覆不算
+4. 引用 Dobby 的 AI 回覆（含下班台詞）。引用指令卡片不算
 
-`message-handler.ts` 的順序是：已知指令 → 召喚 → 自動回覆。召喚**不走自動回覆**，被下面的限制擋下時也一樣什麼都不回。管理員的召喚照樣回。
+`message-handler.ts` 的順序是：已知指令 → 召喚。被下面的限制擋下時什麼都不回。管理員的召喚照樣回。
 
 ## 限制
 
@@ -73,7 +73,7 @@ CF_ACCOUNT_ID=... CF_API_TOKEN=... npx tsx docs/ai-persona/model-test/run.mjs --
 
 `src/services/ai/conversation-window.ts`，只在記憶體，重啟就清空。
 
-**誰會被寫進去**：`AI_ENABLED=true`、來源是群組、群組 ID 在 `AI_GROUP_IDS` 的文字訊息，以及 Dobby 自己的 AI 回覆（`isDobby`）。管理員的聊天也寫。`@Dobby` 開頭但不是已知指令的訊息去掉 `@Dobby` 後寫入。私訊、聊天室（room）、已知的 `@Dobby` 指令、自動回覆和指令的回覆、非文字訊息、沒有 userId 的訊息、查 USERS 失敗的訊息都不寫。
+**誰會被寫進去**：`AI_ENABLED=true`、來源是群組、群組 ID 在 `AI_GROUP_IDS` 的文字訊息，以及 Dobby 自己的 AI 回覆（`isDobby`）。管理員的聊天也寫。`@Dobby` 開頭但不是已知指令的訊息去掉 `@Dobby` 後寫入。私訊、聊天室（room）、已知的 `@Dobby` 指令和指令的回覆、非文字訊息、沒有 userId 的訊息、查 USERS 失敗的訊息都不寫。
 
 **每則存什麼**：`messageId`、`at`（LINE 的事件時間）、`name`、`text`、`isDobby`，不存 userId。`name` 是 USERS 的 `Custom Name`；空的、查無此人或長得像 LINE userId 時記「某人」。
 

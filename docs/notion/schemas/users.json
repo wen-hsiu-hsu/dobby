@@ -17,7 +17,7 @@
     },
     "is_admin": {
       "type": "checkbox",
-      "description": "管理員權限。true 可執行管理員指令、代他人操作、不觸發自動回覆",
+      "description": "管理員權限。true 可執行管理員指令、代他人操作",
       "config": null
     },
     "groups": {

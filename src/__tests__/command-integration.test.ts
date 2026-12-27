@@ -79,45 +79,10 @@ describe('Command routing integration', () => {
     expect(msg.text).toContain('找不到');
   });
 
-  it('non-command text → no reply (user not in auto-reply triggers)', async () => {
+  it('non-command text → no reply', async () => {
     const bot = createTestBot();
     const messages = await bot.run('隨便說說話xyz123', { userId: 'user-alice' });
 
-    expect(messages).toHaveLength(0);
-  });
-
-  it('auto-reply trigger → replies with matched response', async () => {
-    const bot = createTestBot();
-    // "請假" is a known auto-reply trigger in the JSON
-    const messages = await bot.run('我想請假', { userId: 'user-alice' });
-
-    expect(messages.length).toBeGreaterThan(0);
-    const msg = messages[0] as any;
-    expect(msg.text).toBe('喔不');
-  });
-
-  it('admin user → skips auto-reply', async () => {
-    const bot = createTestBot({
-      users: {
-        results: [
-          {
-            id: 'admin-page',
-            object: 'page',
-            properties: {
-              user_id: { type: 'title', title: [{ plain_text: 'admin-user' }] },
-              'Custom Name': { type: 'rich_text', rich_text: [] },
-              'Registered name': { type: 'relation', relation: [], has_more: false },
-              is_admin: { type: 'checkbox', checkbox: true },
-              message_counts: { type: 'number', number: 0 },
-              groups: { type: 'multi_select', multi_select: [] },
-              'multi-chat': { type: 'multi_select', multi_select: [] },
-            },
-          },
-        ],
-      },
-    });
-
-    const messages = await bot.run('我想請假', { userId: 'admin-user' });
     expect(messages).toHaveLength(0);
   });
 });

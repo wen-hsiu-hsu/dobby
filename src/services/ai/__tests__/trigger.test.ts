@@ -27,7 +27,7 @@ describe('isSummon', () => {
     expect(summon('笑死', { quotedMessageId: 'ai-1' }, new Set(['ai-1']))).toBe(true);
   });
 
-  it('ignores a quote of anything else, such as a command card or an auto-reply', () => {
+  it('ignores a quote of anything else, such as a command card', () => {
     expect(summon('笑死', { quotedMessageId: 'card-1' }, new Set(['ai-1']))).toBe(false);
   });
 

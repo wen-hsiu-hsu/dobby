@@ -6,7 +6,6 @@ import { addToWindow } from '../services/ai/conversation-window.js';
 import { recentAiReplyIds } from '../services/ai/limits.js';
 import { respondToSummon } from '../services/ai/responder.js';
 import { isSummon } from '../services/ai/trigger.js';
-import { findReply } from '../services/auto-reply.js';
 import { replyMessage } from '../services/line/reply-service.js';
 import { findByUserId } from '../services/notion/users-repository.js';
 import { trackUser } from '../services/user-management.js';
@@ -44,7 +43,7 @@ export async function handleMessage(event: MessageEvent): Promise<void> {
 
   // Info-level summary written before any branch (including the USERS lookup
   // failure below), so /logs can tell commands from chat without the
-  // debug-only 'Routing command'/'Auto-reply lookup' lines. Must never carry
+  // debug-only 'Routing command' lines. Must never carry
   // the message text or userId (ADR 0005). routes/logs.ts matches this
   // message string literally.
   // null means "not a command" (chat); unrecognised @Dobby text is still a
@@ -106,7 +105,7 @@ async function handleClassified(
     return;
   }
 
-  // Above the admin return: admins' chat is part of the conversation too.
+  // Admins' chat is part of the conversation too.
   if (isAiGroup) {
     const { mention, quotedMessageId } = event.message as webhook.TextMessageContent;
     const summoned = isSummon({ text, command, mention, quotedMessageId }, recentAiReplyIds(receivedAt));
@@ -118,7 +117,6 @@ async function handleClassified(
       text: command ? text.replace(/^@Dobby\s*/, '') : text,
       isDobby: false,
     });
-    // Ahead of auto-reply, and for admins too.
     if (summoned) {
       await respondToSummon({
         replyToken: event.replyToken,
@@ -129,17 +127,5 @@ async function handleClassified(
       });
       return;
     }
-  }
-
-  // Auto-reply (skip for admin)
-  if (isAdmin) {
-    logger.debug({ userId, text }, 'Skipping auto-reply for admin');
-    return;
-  }
-
-  const reply = findReply(text);
-  logger.debug({ text, matched: reply !== null, reply }, 'Auto-reply lookup');
-  if (reply) {
-    await replyMessage(event.replyToken, [{ type: 'text', text: reply }]);
   }
 }

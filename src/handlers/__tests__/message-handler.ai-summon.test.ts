@@ -92,7 +92,7 @@ describe('summoning Dobby in an AI group', () => {
     expect(texts(replies)).toEqual([AI_REPLY]);
   });
 
-  it('answers Dobby by name ahead of the auto-reply', async () => {
+  it('answers Dobby by name', async () => {
     const replies = await createTestBot().run('Dobby 謝謝你', inGroup);
 
     expect(texts(replies)).toEqual([AI_REPLY]);
@@ -102,12 +102,12 @@ describe('summoning Dobby in an AI group', () => {
     ['AI off', () => (env.AI_ENABLED = false), inGroup],
     ['a group that is not listed', () => (env.AI_GROUP_IDS = []), inGroup],
     ['a private chat', () => {}, { userId: 'user-alice' }],
-  ])('leaves the same text to the auto-reply with %s', async (_label, arrange, user) => {
+  ])('stays silent on the same text with %s', async (_label, arrange, user) => {
     arrange();
 
     const replies = await createTestBot().run('Dobby 謝謝你', user);
 
-    expect(texts(replies)).toEqual(['Dobby is honored to help Harry Potter!']);
+    expect(replies).toEqual([]);
     expect(callAi).not.toHaveBeenCalled();
   });
 
@@ -127,7 +127,7 @@ describe('summoning Dobby in an AI group', () => {
     expect(callAi).not.toHaveBeenCalled();
   });
 
-  it("answers an admin too, and still gives the admin no auto-reply", async () => {
+  it('answers an admin too', async () => {
     const bot = createTestBot({ users: users({ isAdmin: true }) });
 
     expect(await bot.run('今天好累', { ...inGroup, messageId: 'm-1' })).toEqual([]);
@@ -145,20 +145,17 @@ describe('summoning Dobby in an AI group', () => {
     expect(texts(replies)).toEqual(['Dobby 想下班。']);
   });
 
-  it.each([
-    ['a command card', '@Dobby 指令'],
-    ['an auto-reply', '自由'],
-  ])('does not take a quote of %s as a summon', async (_label, first) => {
+  it('does not take a quote of a command card as a summon', async () => {
     const bot = createTestBot();
-    expect(await bot.run(first, { ...inGroup, messageId: 'm-1' })).toHaveLength(1);
+    expect(await bot.run('@Dobby 指令', { ...inGroup, messageId: 'm-1' })).toHaveLength(1);
 
     const replies = await bot.run('笑死', { ...inGroup, messageId: 'm-2', quotedMessageId: 'sent-1' });
 
-    expect(texts(replies)).toEqual(['哈哈哈哈哈']);
+    expect(replies).toEqual([]);
     expect(callAi).not.toHaveBeenCalled();
   });
 
-  it('says nothing to a second summon within the cooldown, not even the auto-reply', async () => {
+  it('says nothing to a second summon within the cooldown', async () => {
     const bot = createTestBot();
     await bot.run('@Dobby 你好', { ...inGroup, messageId: 'm-1' });
 

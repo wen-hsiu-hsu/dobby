@@ -10,7 +10,7 @@
 
 - **全部**：所有事件，由新到舊排列。
 - **需要注意**：只顯示狀態不是「完成」的事件（降級／警告／失敗）。
-- **訊息**：LINE 事件觸發的事件——指令、一般對話（自動回覆）、成員加入都算在內。
+- **訊息**：LINE 事件觸發的事件——指令、一般對話、成員加入都算在內。
 - **排程**：排程觸發的事件（`weekly-push`/`display-name-update`，以及有寫出 log 的 R2 同步，見下方「事件種類」）。
 - **系統**：跟任何一次事件處理都無關的系統層級訊息（例如 webhook 簽章驗證失敗、log-cleanup 刪除舊 log 檔、背景作業 `.catch` 記下的錯誤）。
 
@@ -37,12 +37,12 @@
 | 種類 | 判斷依據 | 分頁 |
 |------|----------|------|
 | 指令 | 有 `Processing event`（`type: 'message'`），且 info 摘要 `Message classified` 的 `isCommand` 是 `true`（`parseCommand()` 只對不是 `@Dobby` 開頭的文字回 `null`，打錯的指令仍算指令，是 `commandType: 'unknown'`，AI 群組裡它是召喚，見 [ai.md](ai.md)）。舊 log 檔沒有這行時，改看底下有沒有 `Routing command` 或 `Message looks like command but failed to parse`（見下方說明） | 訊息 |
-| 對話 | 有 `Processing event`（`type: 'message'`），但不是指令——通常是自動回覆（`services/auto-reply.ts`，靜態 JSON）。`message-handler.ts` 直接略過的訊息（`Message ignored: not text`、`Message ignored: no userId`）也算對話 | 訊息 |
+| 對話 | 有 `Processing event`（`type: 'message'`），但不是指令（移除前的關鍵字自動回覆也屬於這類，見 [ADR 0022](adr/0022-remove-keyword-auto-reply.md)）。`message-handler.ts` 直接略過的訊息（`Message ignored: not text`、`Message ignored: no userId`）也算對話 | 訊息 |
 | 加入 | `Processing event` 的 `type` 是 `join` 或 `memberJoined` | 訊息 |
 | 排程 | 沒有 `Processing event`，但有 `reqId`——`weekly-push.ts`/`display-name-update.ts`/`read-cache-refresh.ts` 各自用 `runWithContext` 包住整次執行；R2 同步的 `uploadAllLogs()`（`log-upload.ts`，含 graceful shutdown 那次）也一樣（見下方「排程事件的 reqId」） | 排程 |
 | 系統 | 完全沒有 `reqId`，且不是伺服器生命週期訊息（見下方「服務重啟分隔線」；排程啟動時各記一次的 `... scheduler started` 也算生命週期訊息，不會變成卡片）。有專屬文案的有三種：LINE webhook 簽章驗證失敗（`index.ts` 的全域錯誤處理，發生在事件處理、也就是 reqId 產生之前，真正的異常）、`webhook.ts` 一次收到兩筆以上事件時的批次提示（正常、預期內的情況，不是錯誤）、`log-upload.ts` 在 R2 未設定時於啟動時記一次的提示（debug 層，非錯誤）。其他沒有 reqId 的訊息——例如 `log-cleanup.ts` 的 `Deleted old log file`、錯誤處理的 `.catch` 記下的 `Log cleanup run failed`/`R2 log sync run failed`/`R2 log sync on shutdown failed`/`Error processing events`、`index.ts` 的 `Unhandled request error`、`crash-handlers.ts` 在 process crash 前記的 fatal（見 `docs/overview.md`「日誌」小節）——會退回通用文案：「來自」顯示「（未知系統來源）」，「來源」顯示中性的「未知」 | 系統 |
 
-**指令 vs 對話靠 `message-handler.ts` 的 info 摘要 `Message classified` 判斷，`LOG_LEVEL=info` 下也準確。** 這行在訊息處理的所有分支之前記（包括 USERS 查詢失敗、管理員略過自動回覆這幾個提早 return 的分支），欄位是 `isCommand`，指令另外有 `commandType`。2026-10-04 之前的 log 另有 `parsed` 欄位，但它永遠是 `true`（`parseCommand()` 從來沒對 `@Dobby` 開頭的文字回過 `null`），已拿掉。依 [ADR 0005](adr/0005-purpose-context-layered-on-reqid.md)，這行不含訊息原文，也不含 userId。
+**指令 vs 對話靠 `message-handler.ts` 的 info 摘要 `Message classified` 判斷，`LOG_LEVEL=info` 下也準確。** 這行在訊息處理的所有分支之前記（包括 USERS 查詢失敗這個提早 return 的分支），欄位是 `isCommand`，指令另外有 `commandType`。2026-10-04 之前的 log 另有 `parsed` 欄位，但它永遠是 `true`（`parseCommand()` 從來沒對 `@Dobby` 開頭的文字回過 `null`），已拿掉。依 [ADR 0005](adr/0005-purpose-context-layered-on-reqid.md)，這行不含訊息原文，也不含 userId。
 
 比這行更早 return 的兩種訊息各有自己的一行，在 info 層也分得出來：非文字訊息（貼圖、圖片等）記 debug 的 `Message ignored: not text`（帶 `messageType`；群組裡量大、又不需要處理，所以放 debug），來源沒有 userId 的文字訊息記 info 的 `Message ignored: no userId`（使用者會覺得 bot 沒反應，所以要在 info 看得到；刻意不用 warn，免得每一筆都被標成「警告」）。這兩種都算「對話」、狀態是「完成」。
 
@@ -57,7 +57,7 @@
 
 - **標題**：訊息類事件用 `Processing event detail`（debug 層）解析出的指令/對話文字加引號；加入事件顯示事件類型；排程/系統事件用它自己的摘要 log 訊息名稱當標題：排程事件優先取符合 `SCHEDULE_ORIGIN_MARKERS` 的那一行（訊息相等，或以「標記:」開頭），找不到才取第一筆單行 log——共用 service 可能在排程摘要之前記 info（例如 `Event occupancy unavailable…`），直接取第一筆會讓週報中止事件的標題變成那一行。
 - **來源**：訊息類事件顯示群組／多人聊天室／1 對 1；排程顯示「排程 · cron」；系統事件依訊息各自顯示（對照 `src/routes/logs.ts` 的 `SYSTEM_EVENT_INFO`）：webhook 簽章驗證失敗跟批次提示是「HTTP · POST /webhook」，R2 未設定的啟動提示是「啟動 · log-upload.ts」，其他沒有專屬文案的訊息顯示中性的「未知」（這類訊息多半不是 HTTP 請求來的，例如 log-cleanup 或背景作業的 `.catch`，不猜成 `POST /webhook`）。
-- **來自**（詳情頁欄位）：有 `AI responder` 這行的事件（AI 召喚，欄位見 [ai.md](ai.md)）一律顯示「AI 召喚」。其他指令類事件顯示 `Message classified` 的 `commandType`；舊 log 檔沒有這行時改用 `Routing command` 的 `command.type`（debug 層才有，否則顯示「（未知，需要 LOG_LEVEL=debug）」）；對話顯示「自動回覆（非指令）」；加入顯示事件類型（`join`/`memberJoined`）；排程顯示排程檔案的短名稱（`weekly-push`/`display-name-update`/`log-upload`，靠比對已知的摘要 log 訊息辨認，猜不到就顯示「排程作業」）；系統事件依訊息顯示各自的文案（對照 `src/routes/logs.ts` 的 `SYSTEM_EVENT_INFO`，例如簽章驗證失敗是「index.ts 錯誤處理」、批次提示是 `webhook.ts`、R2 未設定提示是 `log-upload.ts`），未知訊息顯示「（未知系統來源）」。
+- **來自**（詳情頁欄位）：有 `AI responder` 這行的事件（AI 召喚，欄位見 [ai.md](ai.md)）一律顯示「AI 召喚」。其他指令類事件顯示 `Message classified` 的 `commandType`；舊 log 檔沒有這行時改用 `Routing command` 的 `command.type`（debug 層才有，否則顯示「（未知，需要 LOG_LEVEL=debug）」）；對話顯示「對話（非指令）」；加入顯示事件類型（`join`/`memberJoined`）；排程顯示排程檔案的短名稱（`weekly-push`/`display-name-update`/`log-upload`，靠比對已知的摘要 log 訊息辨認，猜不到就顯示「排程作業」）；系統事件依訊息顯示各自的文案（對照 `src/routes/logs.ts` 的 `SYSTEM_EVENT_INFO`，例如簽章驗證失敗是「index.ts 錯誤處理」、批次提示是 `webhook.ts`、R2 未設定提示是 `log-upload.ts`），未知訊息顯示「（未知系統來源）」。
 - **狀態**（完成／完成（有降級）／警告／失敗）：見下一節。
 
 ## 狀態判定：完成／降級／警告／失敗
@@ -66,7 +66,7 @@
 
 1. **失敗**：Notion API 呼叫失敗，或 LINE 回覆/推播失敗（一個事件回覆兩次時，任何一次失敗都算，不只看最後一次）——不論那筆失敗 log 實際記錄的 level 是 warn 還是 error，一律算失敗。Notion 這邊認的是 `notion-fetch.ts` 記的 `Notion API error`：HTTP 錯誤、錯誤回應不是 JSON（例如 proxy 回 HTML 的 502/503，`err` 記截斷後的原文）、網路錯誤（DNS 失敗、連線中斷、逾時）、成功回應的 body 讀不出來，都會記這一行。網路錯誤沒有 HTTP status，時間軸那一步只顯示「Notion API 呼叫失敗」，不帶 HTTP 碼。
 2. **失敗**：事件底下有 error/fatal 等級的 log 行，**但先逐行濾掉規則 4 表格裡的降級訊息**，再看剩下的行。例如指令處理中途丟出、沒被 handler 自己接住的例外，`handlers/event-router.ts` 會記一行 `Error handling event`，而且因為沒有回覆，要排在規則 3 前面，不然會跟「指令打錯字」一樣只顯示「警告」。濾掉降級訊息是因為 `buildMemberJoinedWelcome error, using fallback` 是 error 等級、但屬於降級（見規則 4）；濾的單位是「行」而不是「事件」——同時有 `User tracking failed (non-blocking)` 跟 `Error handling event` 的事件，後者仍然讓事件判成失敗。
-3. **警告**：看起來像指令（見上方「事件種類」），但整個流程從頭到尾沒有送出任何 LINE 回覆——通常代表打了 bot 不認得的指令（`commandType: 'unknown'`，例如 `@Dobby hello`，`command-router.ts` 直接忽略、不回覆），使用者完全沒收到反應。這種「安靜的失敗」跟真正的錯誤分開標示，方便定期檢查指令說明是不是不夠清楚。這個規則只套用在指令類事件，不套用在對話（自動回覆本來就常常沒有關鍵字命中、不回覆是正常行為，不該被標成警告），也不套用在 AI 召喚（冷卻或模型選擇沉默是刻意的；呼叫 AI 失敗另有 warn）。
+3. **警告**：看起來像指令（見上方「事件種類」），但整個流程從頭到尾沒有送出任何 LINE 回覆——通常代表打了 bot 不認得的指令（`commandType: 'unknown'`，例如 `@Dobby hello`，`command-router.ts` 直接忽略、不回覆），使用者完全沒收到反應。這種「安靜的失敗」跟真正的錯誤分開標示，方便定期檢查指令說明是不是不夠清楚。這個規則只套用在指令類事件，不套用在對話（一般聊天本來就不回覆，不該被標成警告），也不套用在 AI 召喚（冷卻或模型選擇沉默是刻意的；呼叫 AI 失敗另有 warn）。
 4. **完成（有降級）**：流程仍然正常送出了回覆，但過程中出現已知的、不影響最終結果的降級訊息——目前認得六種：
 
    | 訊息 | 什麼情況 |

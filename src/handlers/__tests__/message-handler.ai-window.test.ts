@@ -143,7 +143,7 @@ describe('conversation window writes', () => {
     const on = structuredClone(await runAll(true));
 
     expect(on).toEqual(off);
-    expect(off.replies.map((r) => r.length)).toEqual([1, 1, 0]);
+    expect(off.replies.map((r) => r.length)).toEqual([0, 1, 0]);
     expect(off.patch.length).toBeGreaterThan(0);
     // Proves the second run really had AI on.
     expect(getWindow(GROUP).map((e) => e.text)).toEqual(['自由', '今天好熱']);

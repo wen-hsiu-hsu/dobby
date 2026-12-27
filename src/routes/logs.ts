@@ -454,13 +454,13 @@ function messageClassifiedEntry(group: FlowGroup): LogEntry | undefined {
   return flattenEntries(group).find((e) => e.msg === MESSAGE_CLASSIFIED_MSG);
 }
 
-/** AI 群組的召喚（`services/ai/responder.ts`）：不論回不回覆都是刻意的，也不是自動回覆。 */
+/** AI 群組的召喚（`services/ai/responder.ts`）：不論回不回覆都是刻意的，也不是一般對話。 */
 function isSummonEvent(group: FlowGroup): boolean {
   return flattenEntries(group).some((e) => e.msg === 'AI responder');
 }
 
 /**
- * 訊息事件是不是指令（`@Dobby +1` 這類）還是普通對話（走自動回覆）。
+ * 訊息事件是不是指令（`@Dobby +1` 這類）還是普通對話。
  *
  * 優先看 `message-handler.ts` 在所有分支之前記的 info 摘要
  * `Message classified`（`isCommand`/`commandType`），`LOG_LEVEL=info`
@@ -488,6 +488,7 @@ function groupKind(group: FlowGroup): EventKind {
     if (flat.some((e) => e.msg === 'Routing command' || e.msg === 'Message looks like command but failed to parse')) {
       return 'command';
     }
+    // 舊 log 檔的對話行（自動回覆移除前寫的）。
     if (flat.some((e) => e.msg === 'Auto-reply lookup' || e.msg === 'Skipping auto-reply for admin')) return 'chat';
     // 舊 log 檔（沒有 `Message classified`）在 info 下的最後手段，見上方說明。
     return group.steps.length > 0 ? 'command' : 'chat';
@@ -658,7 +659,7 @@ function groupOrigin(group: FlowGroup, kind: EventKind): string {
     }
     return '（未知，需要 LOG_LEVEL=debug）';
   }
-  if (kind === 'chat') return '自動回覆（非指令）';
+  if (kind === 'chat') return '對話（非指令）';
   if (kind === 'join') return String(group.start?.['type'] ?? 'memberJoined');
   // schedule
   const msgs = flattenEntries(group).map((e) => String(e.msg ?? ''));

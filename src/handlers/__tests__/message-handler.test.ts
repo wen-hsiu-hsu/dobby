@@ -160,7 +160,7 @@ describe('handleMessage', () => {
       expectNoPiiAtInfo('@Dobby +1');
     });
 
-    it('classifies unrecognised @Dobby text as an unknown command and still routes it (no auto-reply)', async () => {
+    it('classifies unrecognised @Dobby text as an unknown command and still routes it', async () => {
       vi.mocked(findByUserId).mockResolvedValue({ isAdmin: false } as any);
       vi.mocked(trackUser).mockResolvedValue();
 

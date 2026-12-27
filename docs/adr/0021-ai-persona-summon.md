@@ -1,5 +1,7 @@
 # AI 人設 v1：召喚才回、狀態只在記憶體
 
+> 後續變更：見 [ADR 0022](0022-remove-keyword-auto-reply.md)（關鍵字自動回覆已移除，本文的「過渡程式碼」已不存在）
+
 讓 Dobby 在羽球團群組裡被叫到時用人設回一句（行為見 [`../ai.md`](../ai.md)，範圍與定案見 [`../ai-persona/README.md`](../ai-persona/README.md)）。以下是決定了什麼、為什麼。
 
 ## 決定

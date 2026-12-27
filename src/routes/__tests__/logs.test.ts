@@ -533,7 +533,7 @@ describe('createLogsRouter', () => {
 
       expect(text).toContain('狀態: 完成');
       expect(text).toContain('類型: 對話');
-      expect(text).toContain('來自: 自動回覆（非指令）');
+      expect(text).toContain('來自: 對話（非指令）');
     });
 
     it('treats a command as 指令 and shows its commandType in 來自 without the debug Routing command line', async () => {
