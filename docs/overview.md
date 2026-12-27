@@ -19,6 +19,7 @@ Dobby 是羽球社的 LINE 機器人，負責：
 | LINE SDK | `@line/bot-sdk` 10.x | 官方 SDK，含 signature 驗證 |
 | 資料庫 | Notion（`@notionhq/client`） | 透過 REST API 操作 |
 | 排程 | `node-cron` | cron 表達式 |
+| 假日資料 | 新北市政府假日 API | 只在 `AI_ENABLED=true` 時抓，失敗處理見 [`schedulers.md`](schedulers.md#ai-群組近況與假日) |
 | 日誌 | `pino` + `pino-roll` | JSON 日誌，每日輪替 |
 | 環境驗證 | `zod` | 啟動時 fail-fast 驗證 |
 | 測試 | Vitest + supertest | |
