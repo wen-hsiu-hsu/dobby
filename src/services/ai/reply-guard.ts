@@ -1,8 +1,9 @@
 const MAX_CHARS = 40;
 const MIN_TRUNCATED_CHARS = 6;
 const SIMILARITY_LIMIT = 0.6;
-// Spec 10: the latest 50. The window holds 90 days, far more than the prompt asks the model to avoid.
-const COMPARED_LINES = 50;
+// The same 20 lines the prompt asks the model not to repeat (RECENT_DOBBY_REPLIES in prompt.ts).
+// The window holds 90 days: a line from weeks ago must not keep Dobby quiet today.
+const COMPARED_LINES = 20;
 
 // Both tables are copied from docs/ai-persona/model-test/run.mjs.
 const SIMPLIFIED = '们这说个还时为么对会过发让给样点问题吗应该觉经头实现关间电话钱请谢边进运见读买卖网东车门开机业务欢迎报费迟来虽带帮爱乐书长气写节钟';

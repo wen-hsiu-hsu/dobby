@@ -72,11 +72,11 @@ describe('guardReply', () => {
     expect(guardReply('Dobby 今天想吃鹽酥雞。', ['Dobby 今天也不想上班！'])).toEqual(kept('Dobby 今天想吃鹽酥雞。'));
   });
 
-  it('compares with the last 50 things Dobby said, not with everything it remembers', () => {
+  it('compares with the last 20 things Dobby said, not with everything it remembers', () => {
     const said = 'Dobby 今天也不想上班。';
     const since = (count: number) => Array.from({ length: count }, (_, i) => `球${i}`);
 
-    expect(guardReply(said, [said, ...since(49)])).toEqual(dropped('guard-similar'));
-    expect(guardReply(said, [said, ...since(50)])).toEqual(kept(said));
+    expect(guardReply(said, [said, ...since(19)])).toEqual(dropped('guard-similar'));
+    expect(guardReply(said, [said, ...since(20)])).toEqual(kept(said));
   });
 });

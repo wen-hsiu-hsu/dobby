@@ -51,7 +51,7 @@ AI 人設功能的主文件，只寫已經落地的部分；規格和 v1 範圍�
 3. 多行接成一行、去掉 emoji
 4. 超過 40 字時在 40 字內最後一個「。！？…」截斷，剩不到 6 字就不回（`guard-too-long`）
 5. 簡體字加中國用語命中 2 個以上就不回（`guard-simplified`）。字表照搬 `model-test/run.mjs`，其中「迎」繁體也用，算一個命中
-6. 跟視窗裡 Dobby 最近 50 句的任一句 bigram Jaccard ≥ 0.6 就不回（`guard-similar`）
+6. 跟視窗裡 Dobby 最近 20 句（跟 prompt 裡要模型避開的句數相同）的任一句 bigram Jaccard ≥ 0.6 就不回（`guard-similar`）
 
 回覆帶引用（quoteToken）。送成功的回覆寫進視窗，LINE 的訊息 ID 記在「最近的 AI 回覆」（最多 50 筆、24 小時）供第 4 種召喚判斷。
 
