@@ -1416,6 +1416,21 @@ describe('createLogsRouter', () => {
       expect(text.trim().split('\n')[0]!.endsWith('\t[排程/完成]\tRead cache refresh complete')).toBe(true);
     });
 
+    it('folds AI group status refreshes into the read cache run, but not holiday refreshes or failures', async () => {
+      const at = (minute: number) => Date.UTC(2024, 0, 1, 0, minute, 0);
+      vi.mocked(readRecentLogs).mockResolvedValueOnce([
+        { level: 30, time: at(0), msg: 'AI group status refresh complete', status: '這週六場地暫停，不打球。', reqId: 'status-ok' },
+        { level: 40, time: at(10), msg: 'AI group status refresh failed', reqId: 'status-bad' },
+        { level: 30, time: at(20), msg: 'AI holiday refresh complete', count: 45, reqId: 'holiday-ok' },
+      ]);
+
+      const html = await getLogsHtml();
+
+      expect(html).toMatch(/data-key="status-ok"[^>]*data-merge="read-cache-refresh"/);
+      expect(html).not.toMatch(/data-key="status-bad"[^>]*data-merge=/);
+      expect(html).not.toMatch(/data-key="holiday-ok"[^>]*data-merge=/);
+    });
+
     it('keeps a manual cache clear visible on its own, even though its reload logs the same completion line', async () => {
       vi.mocked(readRecentLogs)
         .mockResolvedValueOnce([
@@ -1492,8 +1507,8 @@ describe('createLogsRouter', () => {
       expect(lines[1]!.endsWith(suffix)).toBe(false);
 
       const html = await getLogsHtml();
-      const cacheSuffix = '\t[排程/完成]\tRead cache refresh complete';
-      expect(html).toContain(`const POLL_IGNORED_LINE_SUFFIXES = [${JSON.stringify(suffix)}, ${JSON.stringify(cacheSuffix)}];`);
+      const ignored = [suffix, '\t[排程/完成]\tRead cache refresh complete', '\t[排程/完成]\tAI group status refresh complete'];
+      expect(html).toContain(`const POLL_IGNORED_LINE_SUFFIXES = [${ignored.map((s) => JSON.stringify(s)).join(', ')}];`);
     });
   });
 
