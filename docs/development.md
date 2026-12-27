@@ -101,6 +101,7 @@ Flex 卡片的圖片在本機開發時一樣讀正式的 GitHub Pages（`src/con
 | `AI_FALLBACK_MODEL` | ❌ | 主模型失敗時換用的模型 ID，預設 `@cf/qwen/qwen3.8-27b` |
 | `AI_TIMEOUT_MS` | ❌ | 單次模型呼叫的逾時（毫秒），預設 `8000` |
 | `AI_TOTAL_DEADLINE_MS` | ❌ | 一則事件整條 AI 路徑的時限（毫秒），含備用模型，預設 `20000` |
+| `AI_STATE_PATH` | ❌ | AI [狀態檔](ai.md#狀態檔)路徑，預設 `/app/data/dobby-ai-state.json`。不用 Docker 跑 `npm run dev` 又開 AI 時設成 `data/dobby-ai-state.json`（`/app` 在本機不存在） |
 
 Notion 資料庫 ID 可從 Notion 頁面 URL 取得（32 字元的 UUID）。
 

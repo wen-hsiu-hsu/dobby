@@ -50,13 +50,13 @@ docker compose up -d --build
 # 看 container log（跟應用自己的 /logs 頁面是兩回事，這是整個 container 的 stdout）
 docker compose logs -f app
 
-# 停止（不會刪掉 logs volume；千萬不要加 -v，會把 log 歷史一起清掉）
+# 停止（不會刪掉 logs、data volume；千萬不要加 -v，會把 log 歷史和 AI 狀態一起清掉）
 docker compose down
 ```
 
 `docker-compose.yml` 有設 `restart: unless-stopped`，process 若因為未預期的例外 crash 會自動重啟，不需要額外裝 pm2/systemd。2026-09 以前是用手動 `node` + screen/tmux 跑，沒有任何自動重啟機制，process crash 後會直接停擺到有人發現為止；改用 Docker Compose 就是為了解決這個問題，見下方「日誌」一節的相關背景。
 
-`logs` 是具名 volume（`docker-compose.yml` 裡的 `volumes: logs:`），log 檔案會持久化在這個 volume 裡，容器重啟或重新部署都不會遺失。
+`logs` 和 `data` 是具名 volume（`docker-compose.yml` 裡的 `volumes:`），容器重啟或重新部署都不會遺失。`logs` 放 log 檔案；`data` 放 [AI 狀態檔](ai.md#狀態檔)，裡面有群組聊天內容，不要納入備份。
 
 ### 對外曝露與自動部署
 
@@ -96,7 +96,7 @@ Pi 上另外跑了一套通用的監控 stack（跟 Cloudflare Tunnel、pi-deplo
 
 ### Zeabur
 
-專案使用 Docker multi-stage build，理論上可以直接部署至 Zeabur（把 `.env` 的變數設成 Zeabur 的環境變數即可），但**目前實際上沒有這樣用**——如果之後改用 Zeabur 或其他 PaaS，切記那類平台通常沒有持久化本機磁碟，`docker-compose.yml` 宣告的 volume 不會被沿用，需要另外在平台上設定持久化儲存，否則容器重啟會讓 `logs/` 整批消失。
+專案使用 Docker multi-stage build，理論上可以直接部署至 Zeabur（把 `.env` 的變數設成 Zeabur 的環境變數即可），但**目前實際上沒有這樣用**——如果之後改用 Zeabur 或其他 PaaS，切記那類平台通常沒有持久化本機磁碟，`docker-compose.yml` 宣告的 volume 不會被沿用，需要另外在平台上設定持久化儲存，否則容器重啟會讓 `logs/` 和 `data/` 整批消失。
 
 ### 日誌
 
