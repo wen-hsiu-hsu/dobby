@@ -1,6 +1,8 @@
 const MAX_CHARS = 40;
 const MIN_TRUNCATED_CHARS = 6;
 const SIMILARITY_LIMIT = 0.6;
+// Spec 10: the latest 50. The window holds 90 days, far more than the prompt asks the model to avoid.
+const COMPARED_LINES = 50;
 
 // Both tables are copied from docs/ai-persona/model-test/run.mjs.
 const SIMPLIFIED = '们这说个还时为么对会过发让给样点问题吗应该觉经头实现关间电话钱请谢边进运见读买卖网东车门开机业务欢迎报费迟来虽带帮爱乐书长气写节钟';
@@ -20,7 +22,7 @@ const stripSpeaker = (text: string) => text.replace(/^Dobby\s*[：:]\s*/i, '');
 // Only quotes that wrap the whole reply, not two quoted words at its two ends.
 const stripQuotes = (text: string) => text.replace(/^(?:「([^「」]*)」|"([^"]*)"|“([^“”]*)”)$/, '$1$2$3');
 
-/** Cleans up a model reply, or says why Dobby should keep quiet. `dobbyLines` is what Dobby said lately. */
+/** Cleans up a model reply, or says why Dobby should keep quiet. `dobbyLines` is what Dobby has said, oldest first. */
 export function guardReply(raw: string, dobbyLines: string[]): GuardResult {
   const trimmed = raw.replace(/<think>[\s\S]*?(?:<\/think>|$)/g, '').trim();
   let text = stripSpeaker(stripQuotes(stripSpeaker(trimmed))).trim();
@@ -47,7 +49,7 @@ export function guardReply(raw: string, dobbyLines: string[]): GuardResult {
     MAINLAND_TERMS.filter((term) => text.includes(term)).length;
   if (simplifiedHits >= 2) return { ok: false, reason: 'guard-simplified' };
 
-  if (dobbyLines.some((line) => similarity(text, line) >= SIMILARITY_LIMIT)) {
+  if (dobbyLines.slice(-COMPARED_LINES).some((line) => similarity(text, line) >= SIMILARITY_LIMIT)) {
     return { ok: false, reason: 'guard-similar' };
   }
   return { ok: true, text };
