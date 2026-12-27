@@ -62,7 +62,7 @@ const oneLine = (text: string) => {
 };
 
 /** `entries` is the conversation window, ending with the message being answered. */
-export function userPrompt(now: number, entries: Entry[]): string {
+export function userPrompt(now: number, entries: Entry[], statusLines: string[] = []): string {
   const replies = entries
     .filter((entry) => entry.isDobby)
     .slice(-RECENT_DOBBY_REPLIES)
@@ -76,7 +76,7 @@ export function userPrompt(now: number, entries: Entry[]): string {
 
   return `目前狀態：
 - 現在時間：${date}${time}
-- Dobby 最近說過的話（不要重複類似的內容）：${replies.join('／') || '（無）'}
+${statusLines.map((line) => `- ${line}\n`).join('')}- Dobby 最近說過的話（不要重複類似的內容）：${replies.join('／') || '（無）'}
 
 最近的聊天（最後一則是要回應的）：
 ${chat.join('\n')}
