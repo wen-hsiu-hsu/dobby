@@ -5,6 +5,7 @@ import { replyMessageWithIds } from '../../line/reply-service.js';
 import { resetContext, setGroupStatus } from '../context.js';
 import { addToWindow, getWindow, resetWindows } from '../conversation-window.js';
 import { recentAiReplyIds, resetLimits } from '../limits.js';
+import { addMemory, resetMemories } from '../memory.js';
 import { respondToSummon, type Summon } from '../responder.js';
 import { callAi, type AiResult } from '../workers-ai-client.js';
 
@@ -58,6 +59,7 @@ beforeEach(() => {
   resetLimits();
   resetWindows();
   resetContext();
+  resetMemories();
   let sent = 0;
   vi.mocked(replyMessageWithIds).mockImplementation(async () => [`sent-${++sent}`]);
   vi.mocked(callAi).mockResolvedValue(answer('Dobby 在。Dobby 一直都在。'));
@@ -99,6 +101,17 @@ describe('respondToSummon', () => {
     await respondToSummon(summon());
 
     expect(vi.mocked(callAi).mock.calls[0]![0][1]!.content).toContain('- 下次打球：1/2（六），零打剩 3 個名額');
+  });
+
+  it("tells the AI this group's memories, and no other group's", async () => {
+    addMemory('group-secret', '尾牙去吃熱炒', 'admin', NOON);
+    addMemory('group-other', '別群的事', 'admin', NOON);
+
+    await respondToSummon(summon());
+
+    const prompt = vi.mocked(callAi).mock.calls[0]![0][1]!.content;
+    expect(prompt).toContain('群組記憶：\n- （12/25 記）尾牙去吃熱炒');
+    expect(prompt).not.toContain('別群的事');
   });
 
   it('counts the deadline from when the event arrived, not from when the AI is asked', async () => {

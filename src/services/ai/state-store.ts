@@ -16,6 +16,22 @@ const entrySchema = z.object({
   isDobby: z.boolean(),
 });
 
+const memorySchema = z.object({
+  id: z.number(),
+  text: z.string(),
+  /** Epoch ms. */
+  at: z.number(),
+  source: z.enum(['ai', 'admin']),
+});
+
+const groupMemorySchema = z.object({
+  /** Ids are never reused, so an admin's `忘記 3` cannot hit a newer memory. */
+  nextId: z.number(),
+  /** Epoch ms of the newest message the daily summary has read. */
+  summarizedUpTo: z.number(),
+  items: z.array(memorySchema),
+});
+
 const stateSchema = z.object({
   version: z.literal(1),
   limits: z.object({
@@ -26,15 +42,20 @@ const stateSchema = z.object({
     replyIds: z.array(z.object({ id: z.string(), at: z.number() })),
   }),
   conversations: z.record(z.string(), z.array(entrySchema)),
+  // A default, not a version bump: a file from before group memory must keep its chat (ADR 0023).
+  memories: z.record(z.string(), groupMemorySchema).default({}),
 });
 
 export type Entry = z.infer<typeof entrySchema>;
+export type Memory = z.infer<typeof memorySchema>;
+export type GroupMemory = z.infer<typeof groupMemorySchema>;
 export type AiState = z.infer<typeof stateSchema>;
 
 const emptyState = (): AiState => ({
   version: 1,
   limits: { groups: {}, users: {}, replyIds: [] },
   conversations: {},
+  memories: {},
 });
 
 let state = emptyState();

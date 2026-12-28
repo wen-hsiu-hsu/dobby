@@ -41,9 +41,17 @@ interface CfResponse {
   errors?: { code?: number }[];
 }
 
-export async function callAi(messages: ChatMessage[], deadlineAt: number): Promise<AiResult> {
+/** Defaults fit a summon: one short line, said with some variety. */
+export interface CallOptions {
+  maxTokens?: number;
+  temperature?: number;
+  /** Per model; defaults to AI_TIMEOUT_MS. */
+  timeoutMs?: number;
+}
+
+export async function callAi(messages: ChatMessage[], deadlineAt: number, options: CallOptions = {}): Promise<AiResult> {
   const startedAt = Date.now();
-  const primary = await callModel(env.AI_PRIMARY_MODEL, messages, deadlineAt);
+  const primary = await callModel(env.AI_PRIMARY_MODEL, messages, deadlineAt, options);
 
   // Another model cannot fix an exhausted quota or a rejected token.
   const skipFallback =
@@ -53,13 +61,18 @@ export async function callAi(messages: ChatMessage[], deadlineAt: number): Promi
     env.AI_FALLBACK_MODEL === env.AI_PRIMARY_MODEL ||
     deadlineAt - Date.now() < MIN_FALLBACK_BUDGET_MS;
 
-  const last = skipFallback ? primary : await callModel(env.AI_FALLBACK_MODEL, messages, deadlineAt);
+  const last = skipFallback ? primary : await callModel(env.AI_FALLBACK_MODEL, messages, deadlineAt, options);
   return { ...last, usedFallback: !skipFallback, latencyMs: Date.now() - startedAt };
 }
 
-async function callModel(model: string, messages: ChatMessage[], deadlineAt: number): Promise<Attempt> {
+async function callModel(
+  model: string,
+  messages: ChatMessage[],
+  deadlineAt: number,
+  { maxTokens = 200, temperature = 0.8, timeoutMs = env.AI_TIMEOUT_MS }: CallOptions,
+): Promise<Attempt> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.min(env.AI_TIMEOUT_MS, deadlineAt - Date.now()));
+  const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, deadlineAt - Date.now()));
   let res: Response;
   let body: string;
   try {
@@ -69,8 +82,8 @@ async function callModel(model: string, messages: ChatMessage[], deadlineAt: num
       body: JSON.stringify({
         model,
         messages,
-        temperature: 0.8,
-        max_tokens: 200,
+        temperature,
+        max_tokens: maxTokens,
         chat_template_kwargs: { enable_thinking: false },
       }),
       signal: controller.signal,

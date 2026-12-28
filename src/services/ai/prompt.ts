@@ -1,6 +1,7 @@
 // Also loaded by docs/ai-persona/model-test/prompt-v1.mjs with no .env, so this file must not
 // import anything at runtime.
 import type { Entry } from './conversation-window.js';
+import type { Memory } from './state-store.js';
 
 const MAX_REPLY_CHARS = 40;
 const RECENT_MESSAGES = 50;
@@ -61,25 +62,75 @@ const oneLine = (text: string) => {
   return flat.length > MAX_MESSAGE_CHARS ? `${flat.slice(0, MAX_MESSAGE_CHARS)}…` : flat;
 };
 
+const chatLine = (entry: Entry) => {
+  if (entry.isDobby) return `Dobby：${oneLine(entry.text)}`;
+  const { day, time } = taipei(entry.at);
+  return `${day} ${time} ${entry.name}：${oneLine(entry.text)}`;
+};
+
 /** `entries` is the conversation window, ending with the message being answered. */
-export function userPrompt(now: number, entries: Entry[], statusLines: string[] = []): string {
+export function userPrompt(now: number, entries: Entry[], statusLines: string[] = [], memories: Memory[] = []): string {
   const replies = entries
     .filter((entry) => entry.isDobby)
     .slice(-RECENT_DOBBY_REPLIES)
     .map((entry) => `「${oneLine(entry.text)}」`);
-  const chat = entries.slice(-RECENT_MESSAGES).map((entry) => {
-    if (entry.isDobby) return `Dobby：${oneLine(entry.text)}`;
-    const { day, time } = taipei(entry.at);
-    return `${day} ${time} ${entry.name}：${oneLine(entry.text)}`;
-  });
+  const chat = entries.slice(-RECENT_MESSAGES).map(chatLine);
+  const memoryBlock = memories.length
+    ? `群組記憶：\n${memories.map((m) => `- （${taipei(m.at).day} 記）${m.text}`).join('\n')}\n\n`
+    : '';
   const { date, time } = taipei(now);
 
   return `目前狀態：
 - 現在時間：${date}${time}
 ${statusLines.map((line) => `- ${line}\n`).join('')}- Dobby 最近說過的話（不要重複類似的內容）：${replies.join('／') || '（無）'}
 
-最近的聊天（最後一則是要回應的）：
+${memoryBlock}最近的聊天（最後一則是要回應的）：
 ${chat.join('\n')}
 
 只輸出 Dobby 要說的那一句話，或 [沉默]。`;
+}
+
+export const MAX_MEMORY_CHARS = 50;
+const MAX_NEW_MEMORIES = 5;
+
+/** The two exclusion lists are docs/ai-persona/plan-v2.md Q3; the second is systemPrompt's 絕對不虧. */
+export function summarySystemPrompt(): string {
+  return `你在幫一個羽球團 LINE 群組整理長期記憶，給群組裡的角色 Dobby 之後聊天時參考。
+
+讀「新對話」，挑出之後聊天值得記得的事，例如群組的約定和計畫、大家常提的梗、某人說過想做的事。
+
+不要記：
+- 查得到的資訊：報名、請假、名額、付款、欠款、場地、活動時間、假日、天氣。
+- 個人的事：球技、輸贏、外表、身材、感情、家庭、工作、收入、政治、宗教、性別、族群、健康。
+- 電話、帳號、地址、身分證這類個資。
+- Dobby 自己說的話。
+- 「目前記憶」裡已經有的事。
+
+輸出規則：
+- 每條一行，以「- 」開頭，寫出是誰，${MAX_MEMORY_CHARS} 字以內。
+- 最多 ${MAX_NEW_MEMORIES} 條，寧缺勿濫。
+- 沒有值得記的，只輸出「（無）」。
+- 不要輸出其他文字。`;
+}
+
+export function summaryUserPrompt(entries: Entry[], memories: Memory[]): string {
+  return `目前記憶：
+${memories.map((m) => `- ${m.text}`).join('\n') || '（無）'}
+
+新對話：
+${entries.map(chatLine).join('\n')}`;
+}
+
+// Asked to write （無） when nothing is new, a model may still put it on a "- " line.
+const NOTHING = /^[（(]?(無|没有|沒有|none)[）)]?[。.]?$/i;
+
+/** Reads the summary reply: only lines starting with "-" count, each cut to the length limit. */
+export function parseSummary(reply: string): string[] {
+  return reply
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('-'))
+    .map((line) => [...line.replace(/^-\s*/, '').trim()].slice(0, MAX_MEMORY_CHARS).join(''))
+    .filter((text) => text !== '' && !NOTHING.test(text) && !/^[-—\s]+$/.test(text))
+    .slice(0, MAX_NEW_MEMORIES);
 }

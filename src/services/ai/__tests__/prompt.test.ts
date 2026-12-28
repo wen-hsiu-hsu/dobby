@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Entry } from '../conversation-window.js';
-import { systemPrompt, userPrompt } from '../prompt.js';
+import { parseSummary, summarySystemPrompt, summaryUserPrompt, systemPrompt, userPrompt } from '../prompt.js';
 
 const now = Date.parse('2026-12-25T21:30:00+08:00');
 
@@ -89,5 +89,68 @@ Dobby：Dobby 也是。
 
     expect([...prompt].length).toBeLessThanOrEqual(7000);
     expect(prompt).toContain(`小明：${'49'.padEnd(100, '長')}…`);
+  });
+});
+
+describe('group memory in the summon prompt', () => {
+  const memories = [
+    { id: 1, text: '阿凱說要買新拍，挑了兩週還沒買', at: Date.parse('2026-12-20T10:00:00+08:00'), source: 'ai' as const },
+    { id: 4, text: '大家決定尾牙去吃熱炒', at: Date.parse('2026-12-25T10:00:00+08:00'), source: 'admin' as const },
+  ];
+
+  it('comes right before the chat, each with the day it was saved', () => {
+    const prompt = userPrompt(now, [entry('你在幹嘛', { at: now })], [], memories);
+
+    expect(prompt).toContain(`群組記憶：
+- （12/20 記）阿凱說要買新拍，挑了兩週還沒買
+- （12/25 記）大家決定尾牙去吃熱炒
+
+最近的聊天（最後一則是要回應的）：`);
+  });
+
+  it('is left out when the group has none', () => {
+    expect(userPrompt(now, [entry('你在幹嘛')], [], [])).not.toContain('群組記憶');
+  });
+});
+
+describe('summary prompt', () => {
+  it('lists the current memories and the new chat', () => {
+    const memories = [{ id: 1, text: '尾牙去吃熱炒', at: now, source: 'admin' as const }];
+    const entries = [entry('下週要不要去唱歌'), entry('Dobby 不唱。', { isDobby: true, name: 'Dobby' })];
+
+    expect(summaryUserPrompt(entries, memories)).toBe(`目前記憶：
+- 尾牙去吃熱炒
+
+新對話：
+12/25 21:28 小明：下週要不要去唱歌
+Dobby：Dobby 不唱。`);
+  });
+
+  it('says so when there are no memories yet', () => {
+    expect(summaryUserPrompt([entry('嗨')], [])).toContain('目前記憶：\n（無）');
+  });
+
+  it('keeps the exclusions the plan settled', () => {
+    for (const word of ['報名', '付款', '欠款', '假日', '天氣', '球技', '健康', '電話', '帳號']) {
+      expect(summarySystemPrompt()).toContain(word);
+    }
+  });
+});
+
+describe('parseSummary', () => {
+  it('reads only lines that start with "-", without the marker', () => {
+    expect(parseSummary('好的，整理如下：\n- 阿凱要買新拍\n  -  大家想去唱歌 \n其他')).toEqual(['阿凱要買新拍', '大家想去唱歌']);
+  });
+
+  it.each(['（無）', '- （無）', '- 無', '- 沒有。', '---'])('reads nothing from %j', (reply) => {
+    expect(parseSummary(reply)).toEqual([]);
+  });
+
+  it('cuts a line to 50 characters', () => {
+    expect(parseSummary(`- ${'字'.repeat(60)}`)).toEqual(['字'.repeat(50)]);
+  });
+
+  it('keeps at most five', () => {
+    expect(parseSummary(['一', '二', '三', '四', '五', '六'].map((n) => `- ${n}`).join('\n'))).toHaveLength(5);
   });
 });

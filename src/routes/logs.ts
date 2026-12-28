@@ -622,6 +622,8 @@ const SCHEDULE_ORIGIN_MARKERS: Array<[string, string]> = [
   ['AI group status refresh failed', 'group-status-refresh'],
   ['AI holiday refresh complete', 'holiday-refresh'],
   ['AI holiday refresh failed', 'holiday-refresh'],
+  ['AI memory summary', 'memory-summary'],
+  ['AI memory summary failed', 'memory-summary'],
 ];
 
 /**
