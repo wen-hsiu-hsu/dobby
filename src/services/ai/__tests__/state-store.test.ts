@@ -224,7 +224,7 @@ describe('group memory in the state file', () => {
 });
 
 describe('loading a bad state file', () => {
-  const valid = { version: 1, limits: { groups: {}, users: {}, replyIds: [] }, conversations: {}, memories: {} };
+  const valid = { version: 1, limits: { groups: {}, users: {}, replyIds: [], interjections: {} }, conversations: {}, memories: {} };
   const chat = { messageId: 'm1', at: NOON, name: '阿明', text: '祕密訊息', isDobby: false };
 
   it.each([

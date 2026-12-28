@@ -66,6 +66,43 @@ export function claimSummon({ groupId, userId, isRedelivery, now }: SummonAttemp
   return { action: 'call' };
 }
 
+export const DAILY_INTERJECTION_CAP = 2;
+const INTERJECTION_GAP_MS = 2 * 60 * 60 * 1000;
+const FAILED_INTERJECTION_BACKOFF_MS = 10 * 60 * 1000;
+
+// Memory only: losing a 10-minute pause on restart costs at most one extra try.
+const interjectBackoff = new Map<string, number>();
+
+/**
+ * Like claimSummon, but counts nothing: only recordInterjection() after a sent reply does. On
+ * true the caller holds the group's slot and must give it back with releaseSummon().
+ */
+export function claimInterjection(groupId: string, isRedelivery: boolean, now: number): boolean {
+  if (isRedelivery || running.has(groupId)) return false;
+  const today = utcDay(now);
+  const { limits } = aiState();
+  if (limits.quotaExhaustedDay === today) return false;
+  if (now < (interjectBackoff.get(groupId) ?? 0)) return false;
+  const done = limits.interjections[groupId];
+  if (done && now - done.lastAt < INTERJECTION_GAP_MS) return false;
+  if (done?.day === today && done.count >= DAILY_INTERJECTION_CAP) return false;
+  running.add(groupId);
+  return true;
+}
+
+export function recordInterjection(groupId: string, now: number): void {
+  const today = utcDay(now);
+  const { limits } = aiState();
+  const done = limits.interjections[groupId];
+  limits.interjections[groupId] = { day: today, count: done?.day === today ? done.count + 1 : 1, lastAt: now };
+  markDirty();
+}
+
+/** After a try that sent nothing ([沉默], a guard, an AI or LINE error). */
+export function backOffInterjection(groupId: string, now: number): void {
+  interjectBackoff.set(groupId, now + FAILED_INTERJECTION_BACKOFF_MS);
+}
+
 export function releaseSummon(groupId: string): void {
   running.delete(groupId);
 }
@@ -109,6 +146,7 @@ export function recentAiReplyIds(now: number): Set<string> {
 
 /** For tests: all of this is module state. */
 export function resetLimits(): void {
-  aiState().limits = { groups: {}, users: {}, replyIds: [] };
+  aiState().limits = { groups: {}, users: {}, replyIds: [], interjections: {} };
   running.clear();
+  interjectBackoff.clear();
 }

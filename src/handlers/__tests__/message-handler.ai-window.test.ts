@@ -3,13 +3,17 @@ import type { MessageEvent } from '@line/bot-sdk';
 import { createTestBot } from '../../test-utils/index.js';
 import { env } from '../../config/env.js';
 import { getWindow, resetWindows } from '../../services/ai/conversation-window.js';
+import { resetLimits } from '../../services/ai/limits.js';
+import { callAi } from '../../services/ai/workers-ai-client.js';
 import * as notionFetch from '../../services/notion/notion-fetch.js';
 import { clearAllReadCaches } from '../../services/notion/read-cache.js';
+import { runWithContext } from '../../utils/request-context.js';
 import { handleMessage } from '../message-handler.js';
 
 vi.mock('../../services/notion/notion-fetch.js');
 vi.mock('../../config/line.js');
 vi.mock('../../services/mutex.js');
+vi.mock('../../services/ai/workers-ai-client.js');
 
 const GROUP = 'group-ai';
 const inGroup = { userId: 'user-alice', groupId: GROUP };
@@ -37,6 +41,7 @@ function users({ customName = '', isAdmin = false } = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   resetWindows();
+  resetLimits();
   env.AI_ENABLED = true;
   env.AI_GROUP_IDS = [GROUP];
 });
@@ -147,5 +152,37 @@ describe('conversation window writes', () => {
     expect(off.patch.length).toBeGreaterThan(0);
     // Proves the second run really had AI on.
     expect(getWindow(GROUP).map((e) => e.text)).toEqual(['自由', '今天好熱']);
+  });
+});
+
+describe('interjection', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('says one unquoted line into a lively chat', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse('2026-12-25T12:00:00Z')); // 20:00 Friday in Taipei
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    vi.mocked(callAi).mockResolvedValue({
+      ok: true,
+      text: 'Dobby 也想吃鹽酥雞。',
+      model: 'gemma',
+      usedFallback: false,
+      latencyMs: 900,
+      promptTokens: 700,
+      completionTokens: 20,
+      neurons: 30,
+    });
+    const bot = createTestBot({ users: users({ customName: '阿明' }) });
+
+    const replies = [];
+    for (const [i, text] of ['晚上吃什麼', '鹽酥雞', '好喔', '幾點', '八點'].entries()) {
+      // event-router does this in production; without it there is no quoteToken to leave out.
+      replies.push(await runWithContext(() => bot.run(text, { ...inGroup, messageId: `m-${i}` }), `quote-${i}`));
+    }
+
+    expect(replies.slice(0, 4).flat()).toEqual([]);
+    expect(replies[4]).toEqual([expect.objectContaining({ type: 'text', text: 'Dobby 也想吃鹽酥雞。' })]);
+    expect(replies[4]![0]).not.toHaveProperty('quoteToken');
+    expect(callAi).toHaveBeenCalledTimes(1);
   });
 });
