@@ -100,6 +100,10 @@ export async function handleLeave(
     () => getEventOccupancy(nextSaturday, activeSeason),
     async (occupancy) => {
       const { event: freshEvent, season: freshSeason } = occupancy;
+      if (freshEvent.isPaused) {
+        logOutcome(LOG_CONTEXT, { outcome: 'paused', ...resolvedSummary }, targetDetail);
+        return '本週活動暫停，不用請假';
+      }
       const isCurrentlyAbsent = freshEvent.absentees.includes(resolved.personPageId);
       // Past the membership check, so the target is always a season member here.
       const lockedSummary = {

@@ -23,6 +23,7 @@ export type LeaveOutcome =
   | 'season-not-found'
   | 'not-season-member'
   | 'event-not-found'
+  | 'paused'
   | 'already-absent'
   | 'not-absent'
   | 'leave-recorded'
