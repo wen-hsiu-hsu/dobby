@@ -38,7 +38,7 @@ function makeEvent(overrides: Partial<{ replyToken: string; userId: string }> = 
   return {
     replyToken: overrides.replyToken ?? 'reply-token-1',
     message: { text: '@Dobby test' },
-    source: { userId: overrides.userId ?? 'user-alice' },
+    source: { userId: overrides.userId ?? 'user-alice', type: 'group' },
   };
 }
 
