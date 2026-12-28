@@ -18,7 +18,7 @@
 
 ### 訊息格式
 
-推播的是 LINE Flex 卡片，不是純文字——版面（照片、徽章、進度條、零打名單、請假名單、底部按鈕）跟報名／請假的狀態卡是同一套產生器（`src/commands/registration/flex-status-card.ts`），細節見 [registration.md](registration.md#狀態卡flex)。正常週徽章灰底＋calendar-check-dark 圖示，標題「本週打球」，副標題「不能到請喊聲」（場地數跟季預設不同時是「不能到請喊聲・本週 N 面場」）；「本週出席」＝季租出席（`presentSeasonMembers`）＋零打數，不是只算季租——這是刻意的語意變更，舊文字版的「應到」只算季租，理由見 ADR 0011。
+推播的是 LINE Flex 卡片，不是純文字（打球暫停週例外，見下方）——版面（照片、徽章、進度條、零打名單、請假名單、底部按鈕）跟報名／請假的狀態卡是同一套產生器（`src/commands/registration/flex-status-card.ts`），細節見 [registration.md](registration.md#狀態卡flex)。正常週徽章灰底＋calendar-check-dark 圖示，標題「本週打球」，副標題「不能到請喊聲」（場地數跟季預設不同時是「不能到請喊聲・本週 N 面場」）；「本週出席」＝季租出席（`presentSeasonMembers`）＋零打數，不是只算季租——這是刻意的語意變更，舊文字版的「應到」只算季租，理由見 ADR 0011。
 
 卡片帶不了單一字串，`/logs` 頁面跟 LINE 推播通知彈出的內容都是 `buildStatusCardAltText()` 組出的精簡文字版（altText），例如：
 
