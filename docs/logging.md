@@ -57,7 +57,7 @@
 
 - **標題**：訊息類事件用 `Processing event detail`（debug 層）解析出的指令/對話文字加引號；加入事件顯示事件類型；排程/系統事件用它自己的摘要 log 訊息名稱當標題：排程事件優先取符合 `SCHEDULE_ORIGIN_MARKERS` 的那一行（訊息相等，或以「標記:」開頭），找不到才取第一筆單行 log——共用 service 可能在排程摘要之前記 info（例如 `Event occupancy unavailable…`），直接取第一筆會讓週報中止事件的標題變成那一行。
 - **來源**：訊息類事件顯示群組／多人聊天室／1 對 1；排程顯示「排程 · cron」；系統事件依訊息各自顯示（對照 `src/routes/logs.ts` 的 `SYSTEM_EVENT_INFO`）：webhook 簽章驗證失敗跟批次提示是「HTTP · POST /webhook」，R2 未設定的啟動提示是「啟動 · log-upload.ts」，其他沒有專屬文案的訊息顯示中性的「未知」（這類訊息多半不是 HTTP 請求來的，例如 log-cleanup 或背景作業的 `.catch`，不猜成 `POST /webhook`）。
-- **來自**（詳情頁欄位）：有 `AI responder` 這行的事件（AI 召喚，欄位見 [ai.md](ai.md)）一律顯示「AI 召喚」。其他指令類事件顯示 `Message classified` 的 `commandType`；舊 log 檔沒有這行時改用 `Routing command` 的 `command.type`（debug 層才有，否則顯示「（未知，需要 LOG_LEVEL=debug）」）；對話顯示「對話（非指令）」；加入顯示事件類型（`join`/`memberJoined`）；排程顯示排程的短名稱（`weekly-push`/`display-name-update`/`log-upload`/`group-status-refresh`/`holiday-refresh` 等，靠比對已知的摘要 log 訊息辨認，猜不到就顯示「排程作業」）；系統事件依訊息顯示各自的文案（對照 `src/routes/logs.ts` 的 `SYSTEM_EVENT_INFO`，例如簽章驗證失敗是「index.ts 錯誤處理」、批次提示是 `webhook.ts`、R2 未設定提示是 `log-upload.ts`），未知訊息顯示「（未知系統來源）」。
+- **來自**（詳情頁欄位）：有 `AI responder` 這行的事件（AI 召喚，欄位見 [ai.md](ai.md)）一律顯示「AI 召喚」。其他指令類事件顯示 `Message classified` 的 `commandType`；舊 log 檔沒有這行時改用 `Routing command` 的 `command.type`（debug 層才有，否則顯示「（未知，需要 LOG_LEVEL=debug）」）；對話顯示「對話（非指令）」；加入顯示事件類型（`join`/`memberJoined`）；排程顯示排程的短名稱（`weekly-push`/`display-name-update`/`log-upload`/`group-status-refresh`/`holiday-refresh`/`memory-summary` 等，靠比對已知的摘要 log 訊息辨認，猜不到就顯示「排程作業」）；系統事件依訊息顯示各自的文案（對照 `src/routes/logs.ts` 的 `SYSTEM_EVENT_INFO`，例如簽章驗證失敗是「index.ts 錯誤處理」、批次提示是 `webhook.ts`、R2 未設定提示是 `log-upload.ts`），未知訊息顯示「（未知系統來源）」。
 - **狀態**（完成／完成（有降級）／警告／失敗）：見下一節。
 
 ## 狀態判定：完成／降級／警告／失敗

@@ -116,3 +116,13 @@
   - 丟掉 `星期六、星期日` 和軍人節（只有軍人放假）。名稱用 `name`，`補假` 這類 `name` 是 null 的改用 `description`。
 - 失敗時兩者都沿用上一次的結果，記一行 warn `AI group status refresh failed`／`AI holiday refresh failed`。假日要等隔天 00:05 或重啟才會再抓。
 - 每次執行包在 `runWithContext` 裡，`/logs` 上是「排程」卡片，「來自」顯示 `group-status-refresh`／`holiday-refresh`。成功的群組近況跟讀取快取重載折疊在一起（[logging.md](logging.md#連續-r2-同步讀取快取重載折疊成一列)）。
+
+## AI 群組記憶整理
+
+**觸發時間：** 只在 `AI_ENABLED=true` 時啟動。每天 08:10（Asia/Taipei），啟動時不跑。Cloudflare 免費額度在 08:00 重置，排在剛重置後，不會吃掉前一天最後的召喚額度。
+
+**實作：** `summarizeMemories()`（`src/schedulers/ai-context-refresh.ts`）對 `AI_GROUP_IDS` 每個群組依序呼叫 `summarizeGroup()`（`src/services/ai/memory.ts`）。整理規則見 [ai.md](ai.md#群組記憶)。
+
+- 一個群組一次 AI 呼叫，用量推算 Gemma 約 30～150 neurons（看當天聊多少，最多 200 則），退到 Qwen 約 4.5 倍。沒有新對話或記憶已滿時不呼叫。逾時比召喚長（見 [ai.md](ai.md#群組記憶)）。
+- 失敗不重試，等隔天。某個群組丟出例外時記 warn `AI memory summary failed`，繼續下一個群組。
+- 整輪包在一個 `runWithContext` 裡，`/logs` 上是一張「排程」卡片，「來自」顯示 `memory-summary`。
