@@ -24,9 +24,10 @@ export async function withFreshCalendarEvent<T>(
   date: string,
   context: string,
   refetch: () => Promise<T | null>,
-  mutation: (fresh: T) => Promise<EventStatusParams>
+  // A string is replied as plain text, with no status card (e.g. leave in a paused week).
+  mutation: (fresh: T) => Promise<EventStatusParams | string>
 ): Promise<void> {
-  let status: EventStatusParams;
+  let status: EventStatusParams | string;
   try {
     // Lock by date (not the event's page ID) so we don't need an extra lookup
     // just to learn the lock key — refetch() below does the one query we need.
@@ -68,6 +69,10 @@ export async function withFreshCalendarEvent<T>(
   // card shows, so holding the lock for them would only make the next caller wait longer.
   // After a timeout we never get here, so the background task skips both — its reply would
   // be rejected anyway, since the timeout message already used the replyToken.
+  if (typeof status === 'string') {
+    await replyMessage(replyToken, [{ type: 'text', text: status }]);
+    return;
+  }
   await replyStatus(replyToken, context, status);
 }
 

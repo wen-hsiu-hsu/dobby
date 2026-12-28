@@ -15,6 +15,8 @@ const PAUSED_NOTE = '本週因故暫停，恢復後另行公告';
  * `@Dobby next` command (`next-event.ts`) — both must show the exact same card: `next`
  * is both how members check the current state and how a failed Sunday push gets manually
  * resent, so the two can't drift into two formats (see docs/adr/0011-weekly-status-flex-card.md).
+ * Exception: in a paused week the push sends only the text「下週停打」, and this paused card
+ * is shown by `next` alone.
  *
  * 卡片組裝本身沿用報名／請假共用的 `buildStatusCardBubble`／`buildStatusCardAltText`
  * （`registration/flex-status-card.ts`），不重畫一份 hero／footer／徽章 JSON——這裡只負責

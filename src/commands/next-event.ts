@@ -8,7 +8,8 @@ import { logger } from '../utils/logger.js';
 
 // Open to every member: it's how someone who got the registration timeout reply checks the
 // result themselves (ADR 0019). The card itself must stay identical to the weekly push (ADR
-// 0011), so the pending notice goes in a separate text message after it.
+// 0011; in a paused week the push sends only「下週停打」), so the pending notice goes in a
+// separate text message after it.
 export async function handleNextEvent(replyToken: string): Promise<void> {
   try {
     const nextSat = getNextSaturday();

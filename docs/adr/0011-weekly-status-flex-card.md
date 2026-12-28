@@ -1,5 +1,7 @@
 # 週報推播與 `@Dobby next` 改用 Flex 卡片，且必須輸出同一張
 
+> 後續變更：下週六是打球暫停週時，週日推播只送一句純文字「下週停打」，`@Dobby next` 維持暫停卡，兩邊在暫停週不再一致（2026-12-28，見 [schedulers.md](../schedulers.md)）
+>
 > 後續變更：見 [ADR 0019](0019-members-verify-timeout-via-next.md)（`next` 開放給所有成員，不再有非管理員拒絕分支；有任務沒跑完時卡片後另附一則提醒，卡片本身不變）
 
 報名、請假的狀態回覆改成 Flex 卡片後（[ADR 0010](0010-registration-status-flex-card.md)），週報推播（`src/schedulers/weekly-push.ts`）跟 `@Dobby next`（`src/commands/next-event.ts`）還留著舊的純文字格式，兩邊共用 `src/commands/weekly-status-message.ts` 的 `buildWeeklyStatusMessage()`。這個分支把它們也換成卡片，沿用 `registration/flex-status-card.ts` 的 `buildStatusCardBubble()`／`buildStatusCardAltText()`，`buildWeeklyStatusMessage()` 換成回傳 `FlexMessage` 的 `buildWeeklyStatusReply()`。以下記錄幾個取捨。

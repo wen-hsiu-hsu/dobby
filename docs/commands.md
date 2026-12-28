@@ -48,7 +48,7 @@ Dobby 會介紹自己並 @mention 觸發者和管理員。
 | `{COURT_COUNT}` | 當季預設場地數（季租承租紀錄的 `場地數`，不含行事曆單週調整） |
 | `{WEEK_COUNTS}` | 本季租借次數 |
 | `{TOTAL_PRICE}` | 場租總金額 |
-| `{LIST_ALL_DATES}` | 本季所有打球日期，依月份分行、同月用 `, ` 相隔，格式 `M/DD`（如 `7/04, 7/11`） |
+| `{LIST_ALL_DATES}` | 本季所有打球日期（行事曆 `類型=打球暫停` 的日期不列；`{WEEK_COUNTS}` 仍讀季租紀錄手填的 `租借次數`），依月份分行、同月用 `, ` 相隔，格式 `M/DD`（如 `7/04, 7/11`） |
 | `{LOCATION}` | 打球地點 |
 | `{PAYMENT_V2}` | 付款方式，跟 `@Dobby 付款` 讀同一份 `PAYMENT_V2` 頁面，一種方式一行（「永豐銀行 （807） 20201800934932 (請備註名字)」），後面接表格以外的文字，格式同付款卡的 altText（但不截斷）。頁面不存在時代入「（找不到付款資訊）」、頁面沒內容時代入「（付款資訊為空）」、Notion 讀取失敗時代入「（付款資訊讀取失敗，請用 @Dobby 付款查詢）」（公告其他部分照常回），不會代入空字串。找到模板和當季季租資料後，每次都會多讀這一頁（跟模板內容、報名人、打球日期並行查），不論模板有沒有用到這個變數 |
 
@@ -98,7 +98,7 @@ altText 是改版前的完整純文字公告，截到 400 字。卡片超過 LIN
 ```
 @Dobby next
 ```
-所有成員都可以用，查看下次打球的完整資訊。回覆是跟每週打球資訊推播（`docs/schedulers.md`）**完全相同的 Flex 卡片**，由 `src/commands/weekly-status-message.ts` 的 `buildWeeklyStatusReply()` 共用產生（同一份卡片產生器 `registration/flex-status-card.ts`）—— `next` 只是手動查看目前狀態的方式，不是另一種摘要格式；也因為輸出完全一樣，`next` 可以在週報推播失敗（例如 `DOBBY_GROUP_IDS` 沒設或找不到活動）時，在群組手動補發同一份內容（見 [ADR 0011](adr/0011-weekly-status-flex-card.md)）。卡片底部保留跟報名卡片相同的三顆按鈕（`+1 零打`／`−1 零打`／`請假`），一律作用在目前這一場活動、操作者自己身上，規則跟「報名指令」一節相同。
+所有成員都可以用，查看下次打球的完整資訊。回覆是跟每週打球資訊推播（`docs/schedulers.md`）**完全相同的 Flex 卡片**，由 `src/commands/weekly-status-message.ts` 的 `buildWeeklyStatusReply()` 共用產生（同一份卡片產生器 `registration/flex-status-card.ts`）—— `next` 只是手動查看目前狀態的方式，不是另一種摘要格式；也因為輸出完全一樣，`next` 可以在週報推播失敗（例如 `DOBBY_GROUP_IDS` 沒設或找不到活動）時，在群組手動補發同一份內容（見 [ADR 0011](adr/0011-weekly-status-flex-card.md)）。例外是打球暫停週：推播只送一句「下週停打」，`next` 回暫停卡（見 [schedulers.md](schedulers.md)）。卡片底部保留跟報名卡片相同的三顆按鈕（`+1 零打`／`−1 零打`／`請假`），一律作用在目前這一場活動、操作者自己身上，規則跟「報名指令」一節相同。
 
 `next` 不進鎖，Notion 寫入卡住時也查得到；代價是可能讀到還沒寫入的狀態。所以同一個活動日期還有報名／請假在排隊或執行中時（`pendingTaskCount`，`src/services/mutex.ts`），卡片後面會另附一則文字：「⏳ 還有 N 筆報名／請假正在處理，上面的名單可能還會變動，請稍後再查一次，不要重複操作。」卡片本身不變。報名／請假逾時的回覆會引導使用者用 `next` 確認結果，見 [ADR 0019](adr/0019-members-verify-timeout-via-next.md)。
 
