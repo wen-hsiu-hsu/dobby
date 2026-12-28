@@ -79,6 +79,29 @@ describe('callAi: request and response', () => {
     });
   });
 
+  it('sends a caller\'s token cap and temperature to both models', async () => {
+    fetchMock.mockResolvedValueOnce(errorResponse(500)).mockResolvedValueOnce(reply('- 一條'));
+
+    await callAi(messages, Date.now() + 20_000, { maxTokens: 600, temperature: 0.3 });
+
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(JSON.parse(init!.body as string)).toMatchObject({ max_tokens: 600, temperature: 0.3 });
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts at the caller's timeout instead of AI_TIMEOUT_MS", async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementationOnce(hang).mockResolvedValueOnce(reply('好'));
+
+    const pending = callAi(messages, Date.now() + 100_000, { timeoutMs: 30_000 });
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await pending).toMatchObject({ ok: true, usedFallback: true, latencyMs: 30_000 });
+  });
+
   it('returns the reply, token usage and neurons', async () => {
     fetchMock.mockResolvedValueOnce(reply('  Dobby 在。  '));
 

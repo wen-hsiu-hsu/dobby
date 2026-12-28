@@ -8,6 +8,7 @@ import { handleNextEvent } from './next-event.js';
 import { handleNews } from './news.js';
 import { handlePayment } from './payment.js';
 import { handleSeasonAnnouncement } from './season-announcement.js';
+import { handleMemory } from './memory.js';
 import { handleRegistration } from './registration/registration-handler.js';
 import { handleLeave } from './registration/leave-handler.js';
 import type { NotionUser } from '../types/notion-models.js';
@@ -15,7 +16,7 @@ import type { NotionUser } from '../types/notion-models.js';
 interface CommandEvent {
   replyToken: string;
   message: { text: string; mention?: unknown };
-  source: { userId: string };
+  source: { userId: string; type: string };
 }
 
 export async function routeCommand(
@@ -48,6 +49,11 @@ export async function routeCommand(
       break;
     case CommandType.SEASON_ANNOUNCEMENT:
       await handleSeasonAnnouncement(event.replyToken, isAdmin, command.seasonArg);
+      break;
+    case CommandType.MEMORY_LIST:
+    case CommandType.MEMORY_FORGET:
+    case CommandType.MEMORY_ADD:
+      await handleMemory(event.replyToken, command, isAdmin, event.source.type);
       break;
     case CommandType.REGISTRATION: {
       const delta = parseInt(command.delta ?? '+1', 10);

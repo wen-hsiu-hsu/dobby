@@ -194,8 +194,37 @@ describe('writing the state file', () => {
   });
 });
 
+describe('group memory in the state file', () => {
+  it('survives a restart, ids included', async () => {
+    const before = await boot();
+    const memory = await import('../memory.js');
+    memory.addMemory('g1', '尾牙去吃熱炒', 'admin', NOON);
+    memory.addMemory('g1', '阿凱要買新拍', 'ai', NOON);
+    memory.forgetMemory('g1', 2);
+    before.store.flushAiState();
+
+    await boot();
+    const after = await import('../memory.js');
+
+    expect(after.listMemories('g1')).toEqual([{ id: 1, text: '尾牙去吃熱炒', at: NOON, source: 'admin' }]);
+    expect(after.addMemory('g1', '新的一條', 'admin', NOON)).toMatchObject({ ok: true, memory: { id: 3 } });
+  });
+
+  it('loads a file written before group memory without losing its chat', async () => {
+    const chat = { messageId: 'm1', at: NOON, name: '阿明', text: '晚上打球嗎', isDobby: false };
+    const old = { version: 1, limits: { groups: {}, users: {}, replyIds: [] }, conversations: { g1: [chat] } };
+    writeFileSync(join(dir, 'state.json'), JSON.stringify(old));
+
+    const { store, window, logger } = await boot(join(dir, 'state.json'));
+
+    expect(window.getWindow('g1')).toEqual([chat]);
+    expect(store.aiState().memories).toEqual({});
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+});
+
 describe('loading a bad state file', () => {
-  const valid = { version: 1, limits: { groups: {}, users: {}, replyIds: [] }, conversations: {} };
+  const valid = { version: 1, limits: { groups: {}, users: {}, replyIds: [] }, conversations: {}, memories: {} };
   const chat = { messageId: 'm1', at: NOON, name: '阿明', text: '祕密訊息', isDobby: false };
 
   it.each([

@@ -11,6 +11,7 @@ import {
   returnOffDutyNotice,
   takeOffDutyNotice,
 } from './limits.js';
+import { listMemories } from './memory.js';
 import { systemPrompt, userPrompt } from './prompt.js';
 import { guardReply } from './reply-guard.js';
 import { callAi, type AiResult } from './workers-ai-client.js';
@@ -48,7 +49,7 @@ async function askAndReply(summon: Summon, now: number): Promise<void> {
   const result = await callAi(
     [
       { role: 'system', content: systemPrompt() },
-      { role: 'user', content: userPrompt(now, entries, contextLines(now)) },
+      { role: 'user', content: userPrompt(now, entries, contextLines(now), listMemories(summon.groupId)) },
     ],
     summon.receivedAt + env.AI_TOTAL_DEADLINE_MS,
   );

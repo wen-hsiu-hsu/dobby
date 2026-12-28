@@ -18,5 +18,7 @@ export function userPrompt(s) {
     messageId: String(i),
     at: now - (all.length - 1 - i) * 60_000,
   }));
-  return v1User(now, entries);
+  // 情境的 memories 是記憶內容；儲存時間一律當成前一天
+  const memories = (s.memories ?? []).map((text, i) => ({ id: i + 1, text, at: now - 86_400_000, source: 'ai' }));
+  return v1User(now, entries, [], memories);
 }

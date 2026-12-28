@@ -98,5 +98,16 @@ export function parseCommand(text: string): ParsedCommand | null {
     return { type: CommandType.SEASON_ANNOUNCEMENT, rawText: text, seasonArg: seasonMatch[1] };
   }
 
+  // Group memory (admin, direct message): the keyword must stand alone or be followed by a
+  // space, so chat like "@Dobby 記住喔" stays a summon in AI groups.
+  if (body === '記憶') {
+    return { type: CommandType.MEMORY_LIST, rawText: text };
+  }
+  const memoryMatch = body.match(/^(忘記|記住)(?: (.*))?$/);
+  if (memoryMatch) {
+    const type = memoryMatch[1] === '忘記' ? CommandType.MEMORY_FORGET : CommandType.MEMORY_ADD;
+    return { type, rawText: text, memoryArg: memoryMatch[2] ?? '' };
+  }
+
   return { type: CommandType.UNKNOWN, rawText: text };
 }

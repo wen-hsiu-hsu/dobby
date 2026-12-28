@@ -10,10 +10,13 @@ import {
   refreshGroupStatus,
   refreshHolidays,
   startAiContextRefresh,
+  summarizeMemories,
 } from '../ai-context-refresh.js';
+import { summarizeGroup } from '../../services/ai/memory.js';
 
 vi.mock('node-cron');
 vi.mock('../../services/notion/event-occupancy.js');
+vi.mock('../../services/ai/memory.js');
 vi.mock('../../utils/logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
@@ -39,6 +42,7 @@ beforeEach(() => {
 
 afterEach(() => {
   env.AI_ENABLED = false;
+  env.AI_GROUP_IDS = [];
   vi.useRealTimers();
 });
 
@@ -89,6 +93,25 @@ describe('refreshHolidays', () => {
   });
 });
 
+describe('summarizeMemories', () => {
+  it('summarizes every AI group under one reqId, and goes on after one throws', async () => {
+    env.AI_GROUP_IDS = ['g1', 'g2'];
+    const reqIds: (string | undefined)[] = [];
+    vi.mocked(summarizeGroup).mockImplementation(async (groupId) => {
+      reqIds.push(getReqId());
+      if (groupId === 'g1') throw new Error('boom');
+      return 'added';
+    });
+
+    await summarizeMemories();
+
+    expect(vi.mocked(summarizeGroup).mock.calls.map(([groupId]) => groupId)).toEqual(['g1', 'g2']);
+    expect(new Set(reqIds).size).toBe(1);
+    expect(reqIds[0]).toBeDefined();
+    expect(logger.warn).toHaveBeenCalledWith({ err: expect.any(Error) }, 'AI memory summary failed');
+  });
+});
+
 describe('startAiContextRefresh', () => {
   it('does nothing while the AI is off', async () => {
     env.AI_ENABLED = false;
@@ -109,6 +132,7 @@ describe('startAiContextRefresh', () => {
 
     expect(contextLines(Date.now())).toEqual([STATUS, '近期假日：1/1（五）元旦']);
     expect(cron.schedule).toHaveBeenCalledWith('5 0 * * *', refreshHolidays, { timezone: 'Asia/Taipei' });
+    expect(cron.schedule).toHaveBeenCalledWith('10 8 * * *', summarizeMemories, { timezone: 'Asia/Taipei' });
 
     await vi.advanceTimersByTimeAsync(GROUP_STATUS_INTERVAL_MS);
 
