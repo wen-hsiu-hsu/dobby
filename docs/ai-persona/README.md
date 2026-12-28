@@ -7,7 +7,7 @@
 | 檔案 | 內容 |
 |---|---|
 | [`spec-v1.md`](spec-v1.md) | 2026-12-24 寫的完整實作規格（原始快照，範圍是「一次做完」，已被下方定案縮小） |
-| [`plan-v2.md`](plan-v2.md) | 2026-12-27 v2 多 PR 計畫（狀態檔、群組記憶、近況與假日、隨機插話）。Q1、Q2 已上線，Q3 群組記憶見 [ADR 0024](../adr/0024-group-memory.md) |
+| [`plan-v2.md`](plan-v2.md) | 2026-12-27 v2 多 PR 計畫（狀態檔、群組記憶、近況與假日、隨機插話）。Q1、Q2 已上線，Q3 群組記憶見 [ADR 0024](../adr/0024-group-memory.md)，Q4 隨機插話與心情見 [ADR 0025](../adr/0025-interjection-and-mood.md) |
 | `model-test/prompt.mjs` | 實測用的 system／user prompt 與 `MOOD_HINTS` |
 | `model-test/run.mjs` | 實測腳本：呼叫端點、回應解析 `toRow`、`SIMPLIFIED`／`MAINLAND_TERMS` 簡體字檢查 |
 | `model-test/prompt-v1.mjs` | `run.mjs --v1` 用：改走正式程式的 `prompt.ts`（指令見 [`../ai.md`](../ai.md#品質檢查)） |

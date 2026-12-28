@@ -40,6 +40,8 @@ const stateSchema = z.object({
     quotaExhaustedDay: z.string().optional(),
     offDutyNoticeDay: z.string().optional(),
     replyIds: z.array(z.object({ id: z.string(), at: z.number() })),
+    // A default, not a version bump, for the same reason as memories below.
+    interjections: z.record(z.string(), z.object({ day: z.string(), count: z.number(), lastAt: z.number() })).default({}),
   }),
   conversations: z.record(z.string(), z.array(entrySchema)),
   // A default, not a version bump: a file from before group memory must keep its chat (ADR 0023).
@@ -53,7 +55,7 @@ export type AiState = z.infer<typeof stateSchema>;
 
 const emptyState = (): AiState => ({
   version: 1,
-  limits: { groups: {}, users: {}, replyIds: [] },
+  limits: { groups: {}, users: {}, replyIds: [], interjections: {} },
   conversations: {},
   memories: {},
 });

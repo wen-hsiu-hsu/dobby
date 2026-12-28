@@ -4,7 +4,7 @@ import { routeCommand } from '../commands/command-router.js';
 import { env } from '../config/env.js';
 import { addToWindow } from '../services/ai/conversation-window.js';
 import { recentAiReplyIds } from '../services/ai/limits.js';
-import { respondToSummon } from '../services/ai/responder.js';
+import { maybeInterject, respondToSummon } from '../services/ai/responder.js';
 import { isSummon } from '../services/ai/trigger.js';
 import { replyMessage } from '../services/line/reply-service.js';
 import { findByUserId } from '../services/notion/users-repository.js';
@@ -117,15 +117,13 @@ async function handleClassified(
       text: command ? text.replace(/^@Dobby\s*/, '') : text,
       isDobby: false,
     });
-    if (summoned) {
-      await respondToSummon({
-        replyToken: event.replyToken,
-        groupId,
-        userId,
-        isRedelivery: event.deliveryContext.isRedelivery,
-        receivedAt,
-      });
-      return;
-    }
+    const target = {
+      replyToken: event.replyToken,
+      groupId,
+      isRedelivery: event.deliveryContext.isRedelivery,
+      receivedAt,
+    };
+    if (summoned) await respondToSummon({ ...target, userId });
+    else await maybeInterject(target);
   }
 }

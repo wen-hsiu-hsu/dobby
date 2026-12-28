@@ -52,8 +52,8 @@
 
 ## 規劃中功能（尚未開發）
 
-- [ ] **AI 召喚時限從各事件開始處理起算，同一個 webhook 裡排後面的召喚可能超過 replyToken 期限** —— `src/handlers/message-handler.ts:74` 的 `receivedAt = Date.now()` 傳進 `src/services/ai/responder.ts` 的 `callAi(..., summon.receivedAt + env.AI_TOTAL_DEADLINE_MS)`。`src/handlers/event-router.ts:9` 逐一 await 同一個 webhook 裡的事件，所以後面的事件開始時，前面的 AI 呼叫可能已經用掉最多 20 秒（`AI_TOTAL_DEADLINE_MS` 預設 20000）。replyToken 在收到 webhook 後約 1 分鐘失效。
-    - 是潛在 bug，現在很少發生：同一群的第二則召喚會被 20 秒群組冷卻（`src/services/ai/limits.ts` 的 `GROUP_COOLDOWN_MS`）擋掉，要前一次 AI 呼叫幾乎用滿 20 秒才會放行，第三則才可能超過 1 分鐘；`AI_GROUP_IDS` 只有一個群組時不會有跨群的情況。發生時的樣子：AI 回答了、neurons 也用了，但送不出去，`AI responder` 記 `outcome: reply-failed`。加 AI 群組或調大 `AI_TOTAL_DEADLINE_MS` 會讓機率變高。
+- [ ] **AI 召喚時限從各事件開始處理起算，同一個 webhook 裡排後面的召喚可能超過 replyToken 期限** —— `src/handlers/message-handler.ts:73` 的 `receivedAt = Date.now()` 傳進 `src/services/ai/responder.ts` 的 `callAi(..., target.receivedAt + env.AI_TOTAL_DEADLINE_MS)`。`src/handlers/event-router.ts:9` 逐一 await 同一個 webhook 裡的事件，所以後面的事件開始時，前面的 AI 呼叫可能已經用掉最多 20 秒（`AI_TOTAL_DEADLINE_MS` 預設 20000）。replyToken 在收到 webhook 後約 1 分鐘失效。
+    - 是潛在 bug，現在很少發生：同一群的第二則召喚會被 20 秒群組冷卻（`src/services/ai/limits.ts` 的 `GROUP_COOLDOWN_MS`）擋掉，要前一次 AI 呼叫幾乎用滿 20 秒才會放行，第三則才可能超過 1 分鐘；`AI_GROUP_IDS` 只有一個群組時不會有跨群的情況。發生時的樣子：AI 回答了、neurons 也用了，但送不出去，`AI responder` 記 `outcome: reply-failed`。加 AI 群組或調大 `AI_TOTAL_DEADLINE_MS` 會讓機率變高。隨機插話（`maybeInterject`）也會在同一條路徑上呼叫 AI，讓排在後面的事件（包括指令）多等最多 20 秒；插話一天最多 2 次、失敗後停 10 分鐘，影響有限。
     - 如果要處理：時限取 `receivedAt + AI_TOTAL_DEADLINE_MS` 和「LINE 的 `event.timestamp` + 不到 60 秒的餘裕」兩者較早的。陷阱：不能直接把 `receivedAt` 換成 `event.timestamp`，那樣排後面的事件時限可能已經過了，`src/services/ai/workers-ai-client.ts:62` 的 `setTimeout` 拿到負數會立刻中止，本來送得出去的回覆也變沉默；Pi 和 LINE 的時鐘差也要算進餘裕。
 
 - [ ] **成就系統（含賽季彩蛋）** —— 規則見 [`docs/achievements-rulebook.md`](docs/achievements-rulebook.md)。只有遊戲規則，**沒有實作設計、未排入開發**，不是急件。開工前要注意：

@@ -107,6 +107,8 @@
 
 ## Q4 `interject`：規則過濾、心情、隨機插話
 
+> 2026-12-29 實作，使用者照建議拍板：每天最多 2 次（不是 3），心情只留週一厭世、週六或道謝時難得開心，砍掉用量、召喚次數、過熱三個條件和召喚倍數，CPU 溫度不實測。現行行為見 [`../ai.md`](../ai.md#隨機插話)，取捨見 [ADR 0025](../adr/0025-interjection-and-mood.md)。
+
 照 spec-v1 §6.3～6.5，跟 spec 不同的地方：
 
 - 插話送出：用觸發那則群組訊息的 replyToken 以 `replyMessage` 送出，不帶引用（`replyMessage` 要加關掉 quoteToken 的選項）。**不用 `pushMessage`**（`CLAUDE.md`）。
@@ -131,4 +133,4 @@
 
 - 50 則＋40 條記憶時，召喚能不能在 `AI_TIMEOUT_MS`（8 秒）內回完：Q1、Q3 各自用 `docs/ai-persona/model-test/run.mjs --v1` 實測 `latencyMs` 和 `neurons`，基準是 12-25 的結果。
 - 整理用的 prompt 會不會真的不記可取得的資訊：Q3 要準備幾段含報名、付款、生病的假對話跑一次，看輸出。
-- CPU 溫度在容器裡讀不讀得到（Q4）。
+- CPU 溫度在容器裡讀不讀得到（Q4）：過熱心情不做，不用實測（2026-12-29）。

@@ -241,4 +241,4 @@ Mention 名單一律用「Custom Name」（LINE 顯示名稱）+ `@` 前綴，�
 
 ## 自動回覆（已移除）
 
-2026-12-26 移除。非指令的聊天不再有任何回覆，AI 群組的召喚改由 AI 回（見 [ai.md](ai.md)），理由見 [ADR 0022](adr/0022-remove-keyword-auto-reply.md)。
+2026-12-26 移除。非指令的聊天不再有任何回覆，AI 群組的召喚改由 AI 回，聊得熱絡時 AI 也偶爾會自己插一句（見 [ai.md](ai.md#隨機插話)），理由見 [ADR 0022](adr/0022-remove-keyword-auto-reply.md)。

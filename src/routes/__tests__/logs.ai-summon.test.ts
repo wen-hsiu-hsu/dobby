@@ -50,6 +50,13 @@ describe('/logs for AI summons', () => {
     expect(text).toContain('狀態: 完成');
   });
 
+  it('shows an interjection as one, not as a summon', async () => {
+    const text = await detailText(event({ isCommand: false }, { outcome: 'replied', trigger: 'interject' }, true));
+
+    expect(text).toContain('來自: AI 插話');
+    expect(text).toContain('狀態: 完成');
+  });
+
   it('still warns about an unknown command nobody answered', async () => {
     const text = await detailText(event(unknownCommand, null, false));
 
