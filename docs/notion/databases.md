@@ -79,7 +79,7 @@ USERS 的 `Registered name` 關聯至此資料庫，建立 LINE 帳號與球員�
 | `每人平均場租`、`每人平均場租（特殊狀況）` | 程式已不讀（2026-10-01 起 `{PRICE_PER_PERSON_FOR_SEASON}` 改讀 `每人實際收費`） |
 | `場租總金額` | formula，本季場租總額，`news` 指令 `{TOTAL_PRICE}` |
 | `每場/小時 定價` | 場地每小時定價，`season` 指令 `{COURT_PRICE}` |
-| `打球日` | Relation，關聯至「行事曆」（雙向，對應行事曆的 `季度`），本季所有打球日，`news` 指令 `{LIST_ALL_DATES}`／`season` 指令 `{PLAY_DATES}` |
+| `打球日` | Relation，關聯至「行事曆」（雙向，對應行事曆的 `季度`），本季所有打球日，`news` 指令 `{LIST_ALL_DATES}`／`season` 指令 `{PLAY_DATES}`（程式會跳過 `類型=打球暫停` 的那幾天） |
 
 `findByName(季度名稱)` 依季度名稱查詢。跟某場活動有關的查詢（報名、請假、名額計算、週報、`next`）用 `getSeasonNameForDate(活動日)`；`participants`／`news` 講「這一季」，用 `getCurrentSeasonName()`。不能混用，見 [ADR 0008](../adr/0008-season-derived-from-event-date.md)。`season-repository.ts` 只有 `findByName`，沒有 `findAll()`——不要為了拿當季資料另外查全部再取第一筆。
 
@@ -97,7 +97,7 @@ USERS 的 `Registered name` 關聯至此資料庫，建立 LINE 帳號與球員�
 | `時間` | 活動日期（通常是週六），報名系統以此欄位查詢當週活動。⚠️ 不要跟 `名稱`（title 欄位，內容通常也是日期字串）搞混，查詢用的是 `時間` |
 | `請假人` | Relation，關聯至「人員清單」（雙向，對應人員清單的 `📅 行事曆`），記錄本週請假的季租球員。⚠️ 同樣受 25 筆截斷限制，且 `updateAbsentees` 是整包覆寫（非增量 patch）——若讀取時沒有透過 `getFullRelation` 補齊完整清單就整包寫回，會把第 26 筆以後的請假紀錄永久刪除。唯一安全的來源是 `calendar-repository.ts` 的 `pageToEvent()`，不要用其他管道拼湊這個陣列 |
 | `零打` | Multi-select，記錄本週補位名單（guest 名稱字串）。⚠️ multi_select 的選項用名稱去重，陣列裡出現重複字串會被 Notion 靜默合併成一筆、無聲遺失資料，寫入前必須確保完整清單裡沒有重複字串，見 `docs/adr/0004-guest-name-must-be-globally-unique.md` |
-| `類型` | 若為「打球暫停」，報名和推播都會顯示暫停 |
+| `類型` | 若為「打球暫停」，這週當成不打球：`+N` 被拒、`假`／`銷假` 不寫入（[registration.md](../registration.md#請假邏輯)）、週日推播只送「下週停打」（[schedulers.md](../schedulers.md)）、`news`／`season` 的日期列表不列（[commands.md](../commands.md)） |
 | `場地數` | 本週場地數，**優先於**季租承租紀錄的預設場地數，留空則用季預設（`capacity-calculator.ts` 的 `resolveCourts()`）。報名擋名額、請假／銷假回覆、週報與 `next` 全部走同一個 `resolveCourts()`，不要在別處直接讀 `season.courts` 算名額（理由見 [ADR 0007](../adr/0007-calendar-courts-fallback-in-one-place.md)）。只接受正整數，0／負數／小數視為未填並記 warn log——本週不打請用 `類型`=「打球暫停」。⚠️ 若換季時是批次複製舊頁面，舊值會一起帶過來，若新一季季預設改了，記得一併改這欄或清空，否則會靜默沿用舊值（週報的「場地：N 面（本週調整）」可幫忙發現） |
 
 `零打` 欄位的命名規則見 [registration.md](../registration.md#guest-命名規則)。
