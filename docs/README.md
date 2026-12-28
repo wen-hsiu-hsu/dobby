@@ -11,6 +11,7 @@
 | [schedulers.md](schedulers.md) | 定時推播、顯示名稱更新、讀取快取重載、AI 群組近況與假日排程說明 | 改排程任務、推播訊息格式 |
 | [development.md](development.md) | 本地開發設定、環境變數、測試方式 | 建置、部署、加新指令的步驟、環境變數、本機 `.env` 該接哪個 LINE channel、寫或改 Flex 卡片（真機才看得出的渲染陷阱） |
 | [notion/databases.md](notion/databases.md) | Notion 資料庫業務邏輯與欄位說明 | 改動任何讀寫 Notion 的邏輯 |
+| [notion/migration-evaluation.md](notion/migration-evaluation.md) | 換掉 Notion 的評估（評估中，傾向 Grist、備選 NocoDB）：公式處置、工具比較、待決定事項、PoC 步驟 | 討論把資料搬離 Notion、選自架後台 |
 | [logging.md](logging.md) | `/logs` 頁面的事件列表/時間軸版面、合併顯示、狀態判定（完成／降級／警告／失敗）、R2 同步與快取重載折疊、遮蔽 ID、清除快取按鈕說明 | 要用 `/logs` 除錯、不確定這個頁面有什麼功能、看不懂某個事件為什麼是這個狀態 |
 | [performance-observations.md](performance-observations.md) | 從真實 log 分析出的效能待辦 | 要處理效能、改 Notion 呼叫模式或鎖內流程 |
 | [rejected-proposals.md](rejected-proposals.md) | 已評估、不採納的提案（SQLite、表格驅動路由、分頁等），各附重新評估條件 | 提出重構、效能優化、新機制之前，先 grep 確認沒被否決過 |
@@ -31,3 +32,4 @@
 - `people-list.json` — 人員清單
 - `season-rental-record.json` — 季租承租紀錄
 - `all-announcements.json` — 所有公告
+- `income-expense.json` — 收支明細（bot 不讀，人員清單的結清公式會經過它）
