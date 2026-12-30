@@ -1,12 +1,18 @@
 # 換掉 Notion 的評估
 
-> **狀態：評估中，還沒決定。** 2026-12-27 清查。所有工具都沒有實際安裝測試，下面的取捨來自官方文件和第三方量測，標「未驗證」的是推論。決定之後寫 ADR，這份不改成決策紀錄。
+> **狀態：方向已定（2026-12-30），還沒實裝。** 2026-12-27 清查、12-30 跟使用者逐題定案。工具都還沒安裝測試，標「推論」的要在 spike（見文末）驗證。spike 通過後寫 ADR，這份不改成決策紀錄。12-27 版傾向 Grist／NocoDB，已推翻，舊內容見 git 歷史。
 
-目標：把 dobby 的資料從 Notion 搬到能自架在 Pi 上的開源後台。管理員仍然能用像試算表的介面手動改資料，bot 透過 API 讀寫。
-
-目前傾向：**Grist Community（`gristlabs/grist-oss`），備選 NocoDB**。五個工具裡只有 Grist 能把 `未繳季租` 這條差集公式原樣寫出來。下一步是在 Mac 上做半天 PoC（見文末）。
+目標：把 dobby 的資料從 Notion 搬到自己管的資料庫，管理員用網頁後台手動改資料，bot 直接讀寫同一個資料庫。
 
 現況的欄位、relation 和管理員視圖見 [databases.md](databases.md)，公式原文見 `schemas/*.json`。
+
+## 定案摘要
+
+- **資料庫**：Postgres，schema 由我們自己管。可以加表，例如「報名」表（人 × 季）。
+- **後台**：Filament（Laravel），只是接在資料庫上、可以替換的後台。
+- **schema 歸屬**：Laravel migration 管 schema（放在 repo），bot（TypeScript）只用 SQL 讀寫，不改 schema。
+- **放哪裡**：使用者既有的 Hetzner 主機（aarch64，機房應在德國）。bot 一起從 Pi 搬過去，dobby 用自己的 Postgres 容器，不共用 n8n 的。理由見第 4 節。
+- **開發方式**：在長期分支上開發，**切換前不進 `main`**，因為 `main` 一合併就會自動部署到 Pi。切換順序見第 5 節。
 
 ## 1. 要搬的量
 
@@ -23,89 +29,122 @@
 
 ## 2. 每條公式／rollup 的處置
 
-「處置」看的是搬到 Grist。欄位 id 在 Grist 只能用 ASCII，中文名稱只能當顯示用的 label（grist-core `sandbox/grist/identifiers.py`），下表的英文 id 是示意，遷移時要定一份對照表。
+改成 SQL 之後，算出來的值用 view 或查詢時計算，不存成欄位。下表的寫法是示意，欄位名稱要在 spike 時定一份對照表。
 
-| 位置 | Notion 原文 | bot 依賴 | 處置 | Grist 寫法 |
-|---|---|---|---|---|
-| 季租 `場租總金額` | `prop("場地數")*prop("租借次數 (2hrs)")*prop("每場/小時 定價")*2` | R（`news` 的 `{TOTAL_PRICE}`） | 照搬 | `$courts * $rent_count * $price_per_hour * 2` |
-| 季租 `報名人數` | `prop("報名人").length()` | 無 | 改寫 | `len($members)`。管理員的「收費」視圖在看，不能刪 |
-| 季租 `每人平均場租` | `每人平均場租（特殊狀況）` 空的就用 `場租總金額 / 報名人數` | 無（2026-10-01 起改讀 `每人實際收費`） | 待決定，預設刪 | 連同 `每人平均場租（特殊狀況）` 一起刪 |
-| 人員 `未繳季租` | `filter(map(prop("報名季度"), if(includes(prop("已繳季租"), current), "", current)), current)` | 間接（餵 `結清`） | 改寫 | `paid = $payments.season_paid` 再 `[s for s in $seasons if s not in paid]`（未實測） |
-| 人員 `結清` | `if(length(prop("未繳季租")) == 0, true, false)` | R F（`owe`） | 改寫 | `not $unpaid_seasons` |
-| 人員 `已繳季租`（rollup） | `付款` → `子項｜季租繳費`，show_original | 間接 | 改寫 | Grist 沒有 rollup 欄，寫成公式 `$payments.season_paid` |
-| 收支 `付款 - 人 / 明細` | `if(prop("付款｜人"), prop("付款｜人"), prop("付款｜明細"))` | 無 | 改寫或刪 | `$payer.name or $payer_note`，純顯示 |
-| 收支 `金額` | `prop("收入")-prop("支出")` | 無 | 照搬 | `$income - $expense` |
+| 位置 | Notion 原文 | bot 依賴 | 處置 |
+|---|---|---|---|
+| 季租 `場租總金額` | `prop("場地數")*prop("租借次數 (2hrs)")*prop("每場/小時 定價")*2` | R（`news` 的 `{TOTAL_PRICE}`） | 照搬成計算式 |
+| 季租 `報名人數` | `prop("報名人").length()` | 無 | 改成數「報名」表的列數。管理員的「收費」視圖在看，要保留 |
+| 季租 `每人平均場租`、`每人平均場租（特殊狀況）` | 前者在後者空白時算 `場租總金額 / 報名人數` | 無（2026-10-01 起改讀 `每人實際收費`） | **不搬**，Notion 也不刪，隨 Notion 退役 |
+| 人員 `未繳季租` | `filter(map(prop("報名季度"), if(includes(prop("已繳季租"), current), "", current)), current)` | 間接（餵 `結清`） | 改成篩選：沒有對應付款的「報名」列 |
+| 人員 `結清` | `if(length(prop("未繳季租")) == 0, true, false)` | R F（`owe`） | 改成 `NOT EXISTS`（該人沒有未繳的報名列） |
+| 人員 `已繳季租`（rollup） | `付款` → `子項｜季租繳費` | 間接 | 付款改連到「報名」列，不需要 rollup |
+| 收支 `付款 - 人 / 明細` | `if(prop("付款｜人"), prop("付款｜人"), prop("付款｜明細"))` | 無 | 純顯示，後台用 `COALESCE` 或刪掉 |
+| 收支 `金額` | `prop("收入")-prop("支出")` | 無 | 照搬成計算式 |
 
-## 3. 開源後台比較
+12-27 版不推薦「自己的 schema」，理由是算出來的值在後台只能唯讀。加了「報名」表之後，「未繳」變成單純的篩選，不再需要可編輯的公式欄，這個理由就不成立了。
 
-前提：6 張表約 700 列，Raspberry Pi（arm64）＋ Docker，管理員在手機和電腦手動改資料，bot 走 REST API。
+## 3. 後台選型
 
-| | Grist | NocoDB | Baserow | Teable | Directus |
-|---|---|---|---|---|---|
-| 授權 | Apache-2.0（core） | Sustainable Use License（非 OSI） | MIT（core）＋付費版 | AGPL-3.0 ＋品牌條款 | MSCL（非開源），有免費 grant |
-| 必要服務 | 無（SQLite） | 可單容器；陣列函式要 Postgres | all-in-one 內含 Postgres、Redis | Postgres ＋ Redis | SQLite 或 Postgres |
-| 閒置 RAM¹ | 約 246 MB | 約 560 MB（arm64）～1.9 GB | 約 1.45 GB | 約 1.6 GB | 約 240 MB |
-| 差集公式（`未繳季租`） | 可以（Python） | 做不到 | 或許（未驗證） | 做不到 | 沒有公式欄，要寫 SQL view |
-| API 依 relation 篩選 | 多選 relation 要用 `/sql` | 從反向 link 端查（未驗證） | `link_row_has` | has any of | `_some` |
-| 手機 | 網頁，偏弱 | iOS App 支援自架，Android 還沒有 | 網頁，官方說不是優先 | iOS／Android App（能否連自架未驗證） | 網頁（未驗證） |
-| cell 內富文本 | 標題、清單；**不渲染表格和分隔線** | 標題、清單、分隔線、表格 | 沒有表格（推論） | 未驗證 | 未驗證 |
+使用者的條件：穩健、不常變動；是真的資料庫、不綁平台、可以自架；OSI 開源授權、功能完整、持續維護；不要試算表風格。另外**不用考慮管理員自己在介面上加欄位**。
 
-¹ x86 首次開機、沒有資料的量測（https://selfhostatlas.com/blog/low-code-builders-and-vector-databases-idle-ram 、https://selfhostatlas.com/self-host/directus ）。NocoDB 的 aarch64 量測：https://forja.run/guides/self-hosted-apps-memory 。兩邊差很多，以 Pi 實測為準。
+最後兩個候選是 Django admin 和 Filament。我建議 Django admin（最穩），**使用者選了 Filament**。已知的取捨：
 
-差集公式的依據：
-- NocoDB 的陣列函式只有 sort／unique／compact／slice／join／flatten／count，且限 PostgreSQL：https://nocodb.com/docs/product/tables/fields/field-types/formula/array-functions
-- Teable 的陣列函式只有 ARRAY_JOIN／UNIQUE／FLATTEN／COMPACT 和 COUNT 系列：https://help.teable.ai/en/basic/field/formula/cheat-sheet.md
-- Baserow 有 `filter()`、`contains()`、`join()`，但用子字串比對做差集有誤判風險，沒測過。
-- Directus 官方建議改用 DB view、generated column 或 Flows：https://directus.com/airtable
+| | Filament |
+|---|---|
+| 授權 | MIT（https://github.com/filamentphp/filament ） |
+| 手機 | `stackedOnMobile()` 把表格列變成卡片（https://filamentphp.com/docs/5.x/tables/layout ） |
+| 版本節奏 | 快：v5 在 2026-01 發布，v6 升級指南已有草稿；Laravel 每年一個大版本。4.x 安全修補到 2028-01（https://filamentphp.com/docs/5.x/introduction/version-support-policy ） |
+| 代價 | repo 多一套 PHP |
 
-做不到差集的工具，共通解法是加一張「報名」中介表（人 × 季），付款改連到報名列，「未繳」變成單純的篩選。代價是資料模型和管理員記帳流程都要改。
+已排除，不用再查：
 
-### 為什麼傾向 Grist
+- **NocoDB**：2026-01 改成非 OSI 的 Sustainable Use License。
+- **Directus**：非 OSI 授權。
+- **Grist、Mathesar、Supabase Studio**：都是試算表風格。Grist 的資料和公式還綁在 Grist 裡，bot 只能走它的 API。
+- **Frappe**：太重、要 MariaDB、表名照框架規則命名。主要優勢是管理員能自己加欄位，這個需求已經不考慮。
+- **Teable**：有 CVE，schema 由它管。
+- **Baserow**：月曆功能要付費，內部表名不是我們取的。
+- **NocoBase**：v3 重寫中。
+- **Appsmith**：要 8 GB 記憶體。
+- **ToolJet**：沒有 arm64 版本。
+- **PocketBase**：還沒到 1.0。
+- **Payload、Django admin**：比較後沒選。
 
-決定性的是 `未繳季租`。它是給人看的「誰哪一季沒繳」，bot 的 `owe` 也靠它衍生的 `結清`。Grist 用 Python 公式一行寫得出來，資料模型不用動；NocoDB、Teable 要加中介表；Directus 全部要寫成 SQL。這是根據官方函式清單的推論，沒有實裝驗證。
+### 後台畫面
 
-### Grist 的弱點和退路
+- **不裝月曆外掛。** 使用者說不一定要月曆，只要新增日期和時間容易就好。少一個第三方外掛，Filament 升大版本時也少一個可能跟不上的東西。
+- **活動清單**：用內建表格，預設只列今天以後的活動，依時間由近到遠排，對應 Notion 現在的「lastest events」。
+- **新增活動的表單預填**：
+  - 類型「打球」。
+  - 時間是星期六 20:00–22:00（使用者給的平常時段）。
+  - 場地數 2。
+  - 日期預設成下一個還沒有活動的星期六（助理提議，使用者沒有反對）。
+- **手機**：日期時間欄位應該會用手機內建的選擇器（推論）。
 
-| 弱點 | 在 dobby 的影響 | 退路 |
-|---|---|---|
-| API 的 `?filter` 篩不了 Reference List（bot 現在用「relation contains」反查整季成員、請假人） | 全部資料不到 700 筆，最大的收支明細 bot 不讀 | 整表抓回來在記憶體篩，或用 `/sql`。`reverse-relation-query.ts`、`paginated-relation.ts`（Notion 的 25 筆 relation 截斷）都能刪 |
-| Markdown cell 不渲染表格和分隔線（`MarkdownCellRenderer.ts` 設 `gfm: false`） | 只影響管理員在 UI 看到的樣子，bot 讀到完整原文。3 個表格在 `PAYMENT_V2` 和 `NEW_SEASON` | `PAYMENT_V2` 拆成獨立的「付款方式」表（名稱／帳號／備註），`payment-methods.ts` 的表格解析就不用了。`NEW_SEASON` 保留 Markdown 原文 |
-| gVisor 沙箱可能在 Raspberry Pi OS（39-bit VA kernel）上起不來 | 二手來源，沒驗證 | 改用 pyodide 沙箱（1.7.9 以上），或 `unsandboxed`。只有受信任的管理員會寫公式，風險可以接受 |
-| 手機上編輯偏弱 | 管理員偶爾手動改 `請假人`、`零打`、`is_admin` | 做一個 Card widget 給手機用；不能接受就改走 NocoDB |
-| 2026-08 起新安裝的 OIDC／SAML 要付費版 | dobby 不需要 SSO | 反向代理認證或帳號密碼登入 |
+## 4. 放置位置
 
-## 4. 不管選哪個都要處理的事
+**Pi 放不下。** Pi 是 Raspberry Pi 4 Model B Rev 1.4，記憶體 1.8 GiB，2026-12-30 實測：
 
-- **`零打` 要改模型。** 現在是 multi_select，選項已累積 94 個，靠「名稱唯一」去重（[ADR 0004](../adr/0004-guest-name-must-be-globally-unique.md)），裡面還混著幾個 `U` 開頭的 LINE userId 格式值（查不到顯示名稱時寫進去的）。新後台改成「零打報名」表（活動 × 來賓姓名，一列一人），或至少改成純文字。
-- **`withMutex` 要留著。** 五個工具都不給 bot 跨列的 transaction。
+- 已用 1.3 GiB，available 548 MiB，swap 已用 538 MiB（swap 在 SD 卡上）。
+- 容器合計約 543 MiB，dobby 本身只佔 49 MiB。
+- 容器以外：AdGuardHome 約 210 MiB、dockerd 約 240 MiB（含 swap）。
+- 監控 stack（Grafana、Prometheus、cadvisor、node-exporter）約 250 MiB，homepage 約 135 MiB。
+
+Filament 加 Postgres 估計還要 200–300 MiB（推論）。要放 Pi，得先拿掉監控和 homepage，而且只能用 SQLite。
+
+**Hetzner 放得下。** 使用者已經有一台，不會多花錢。12-30 實測：
+
+- 3.7 GiB RAM、2 核、available 1.9 GiB，swap 只用 214 MiB。
+- 上面跑著 trek、n8n、Caddy 和 n8n 用的 Postgres。
+
+dobby 整套（bot、Filament、Postgres）估計約 300 MiB（推論）。Caddy 已經在處理 HTTPS，可以直接沿用。
+
+**bot 一起搬，回覆不會變慢（推論，spike 時用 `curl` 量 `api.line.me`）**：
+
+- LINE 和德國之間的 webhook 與回覆，一來一回多約 0.4–0.5 秒。
+- 但每次查資料從打 Notion API（每次 0.3–0.5 秒，一個指令常要好幾次）變成本機查詢，省下的時間比多出來的多。
+- 只有不查資料的回覆（例如關鍵字自動回覆）會慢約半秒。
+- bot 留在 Pi、資料庫放德國是最慢的組合，每次查詢都要跨海。
+
+## 5. 不管怎麼做都要處理的事
+
+- **切換順序。** 先讓 Hetzner 的部署流程和資料庫就緒、資料搬完，再讓 Pi 不再部署 dobby（改 pi-deployer 設定），最後才合併進 `main`。如果先合併，Pi 會拿到新版本，在連不到資料庫的情況下跑起來。改 pi-deployer 和合併 `main` 都要使用者明講「部署」。
+- **長期分支要定期合入 `main`**，隔越久衝突越多。
+- **因 Notion 限制才存在的欄位，設計 schema 時逐一討論刪除或合併**（使用者 2026-12-30 要求）。前提是不改變 bot 的行為和回覆內容；bot 的程式本來就要改寫成接新 schema，所以「不影響 bot」指的是使用者看到的結果，不是程式不動。目前看到的候選，細節見 [databases.md](databases.md)：
+  - 行事曆 `名稱`：Notion 強制要有的 title 欄，內容通常是日期字串，跟 `時間` 重複。要刪的話，先查實際資料裡有沒有不是日期的名稱，並決定後台清單改顯示什麼。
+  - 收支明細 `-`：title 欄，留空不用（Notion 不能隱藏 title 欄），可以直接刪。
+  - 雙向 relation 的反向欄位，例如人員清單的 `報名季度`、`📅 行事曆`、`付款`、`USER`，以及行事曆的 `季度`：在 SQL 裡用外鍵或中介表表示，不需要兩邊各一欄。
+  - 收支 `付款 - 人 / 明細`：把兩欄合併顯示的公式，後台查詢時處理就好。
+  - 只為了繞過 Notion 才有的程式，例如 `reverse-relation-query.ts`、`paginated-relation.ts`（25 筆 relation 截斷），換掉後可以刪。
+- **`零打` 要改模型。** 現在是 multi_select，選項已累積 94 個，靠「名稱唯一」去重（[ADR 0004](../adr/0004-guest-name-must-be-globally-unique.md)），裡面還混著幾個 `U` 開頭的 LINE userId 格式值（查不到顯示名稱時寫進去的）。改成「零打報名」表（活動 × 來賓姓名，一列一人）。
+- **`withMutex` 可能可以拿掉。** bot 有了 transaction 就不一定需要它（推論，spike 時確認）。
 - **測試要大改。** 測試檔、`src/test-utils/fixtures/`、`createTestBot` 的斷言都是照 Notion 的回應形狀寫的，這是遷移成本最大的一塊。
-- **`withPurpose` 和 `/logs` 的 Notion 事件**要改名，或改成泛用的「後台呼叫」。
-- **公告的 Notion 頁面內文**要轉成一個長文字 Markdown 欄，bot 改成解析 Markdown，取代現在讀 block 的邏輯。
-- **`rejected-proposals.md` 的 SQLite 提案**：當初不採納的前提是 Notion 維持唯一可信來源，重新評估的條件之一就是「決定不再用 Notion 當後台」。決定要搬時要回頭更新那條。
-
-## 5. 不推薦的基準方案：Postgres／SQLite，schema 由 bot 擁有
-
-公式改寫成 SQL view，手動編輯接 NocoDB 或 Directus 當 UI。好處是差集用 `NOT EXISTS` 很直接，bot 有 transaction，`withMutex` 可能可以拿掉。壞處是計算結果在 UI 只能用唯讀 view 呈現，schema migration 和 UI 設定都要自己維護。只有「bot 是主要使用者、管理員很少手動改」時才划算，dobby 的管理員會手動改請假和零打，不符合。
+- **`withPurpose` 和 `/logs` 的 Notion 事件**要改名，或改成泛用的「資料庫呼叫」。
+- **公告的 Notion 頁面內文**要轉成一個長文字 Markdown 欄，bot 改成解析 Markdown，取代現在讀 block 的邏輯。`PAYMENT_V2` 可以拆成獨立的「付款方式」表（名稱／帳號／備註），`payment-methods.ts` 的表格解析就不用了。
+- **Notion integration 的權限維持現狀**，也就是從 wiki 根節點繼承，等 Notion 退役時一起撤掉。理由有兩個：收緊後 `結清` 經由 relation 拿到的值可能變成空的（推論），搬資料時也要讀得到 `收支明細`。
+- **從 Notion 匯出資料到檔案前要先問使用者。**
 
 ## 6. 待決定事項
 
 | 問題 | 預設 |
 |---|---|
-| 選 Grist 還是 NocoDB | Grist，先做 PoC |
-| 要不要先在 Mac 上做 Grist PoC | 要（同樣是 arm64），沙箱和 RAM 留到 Pi 上驗 |
-| Pi 型號、RAM、OS | 未知，repo 文件沒寫 |
-| 管理員用 iOS 還是 Android、多常用手機改資料 | 未知，假設偶爾用；PoC 時拿手機實際改一列 |
-| 季租 `每人平均場租`、`每人平均場租（特殊狀況）` 要不要刪 | 刪（`報名人數` 保留） |
-| `收支明細` 要不要一起搬 | 一起搬，不搬 `結清` 這條鏈就斷了 |
+| `收支明細` 要不要一起搬 | 一起搬，不搬的話 `結清` 這條鏈就斷了 |
 | `零打` 改成獨立的表 | 改，會改變管理員手動加零打的方式 |
+| 管理員用 iOS 還是 Android | 優先度低，Filament 是網頁，兩種都能用 |
 
-跟遷移無關、但這次清查發現的 Notion 整理事項：
+跟遷移無關、這次清查發現的 Notion 整理事項：
 
 | 問題 | 預設 |
 |---|---|
 | 首頁手打的「收款方式」改成嵌入 `PAYMENT_V2` 頁面，免得改帳號要改兩處 | 改 |
-| integration 改成只分享 bot 用的 5 個 database（現在從 wiki 根節點繼承，能讀寫收支明細和整個 wiki） | 改，收緊前先確認 `owe` 讀 `結清` 仍正常（`結清` 的公式鏈經過收支明細，沒分享時會不會算錯未驗證） |
 
-## 7. PoC（半天）
+## 7. Spike（半天到一天）
 
-在 Mac 上起 `gristlabs/grist-oss`，用 Notion 匯出的資料建人員、季租、收支三張表，寫 `未繳季租`、`結清` 公式。接著用 `curl` 測 `/records` 篩 `結清`、用 `/sql` 查「某人參加的季」，再用手機改一列。最後到 Pi 上確認沙箱起得來，用 `docker stats` 量 RAM。任一項不過就改評估 NocoDB。
+1. 在長期分支上，於 Hetzner（或先在 Mac 上，同樣是 arm64）起 Postgres 和 Filament。
+2. 用 Laravel migration 建「活動」和「報名」兩張表，放一點假資料或匯出的資料（匯出前先問使用者）。
+3. 做活動清單和含預填值的新增表單，請一位管理員用手機實際新增、修改一筆。
+4. 用 `docker stats` 量記憶體，用 `curl` 量 Hetzner 到 `api.line.me` 的延遲。
+5. 從 TypeScript 用 SQL 讀寫同一張表，確認 transaction 能不能取代 `withMutex`。
+
+任何一項不過，就回頭重新評估放置位置或後台。
