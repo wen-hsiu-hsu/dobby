@@ -54,21 +54,23 @@ export async function findByDate(date: string): Promise<CalendarEvent | null> {
 }
 
 /**
- * 查一季的所有打球日（季租紀錄 `打球日`），用反向欄位 `季度` 一次 query 取回，輸出照 `playDatePageIds` 的順序。
+ * 查一季真的會打球的日子：季租紀錄 `打球日` 扣掉 類型=打球暫停 的那幾週。用反向欄位 `季度` 一次 query 取回，
+ * 輸出照 `playDatePageIds` 的順序。
  * 只給公告列日期用：這裡是鎖外讀的，不能拿去算名額，名額一律在鎖內重讀（ADR 0001）。
  */
 export async function findPlayDatesOfSeason(
   season: Pick<SeasonRecord, 'pageId' | 'playDatePageIds'>,
 ): Promise<CalendarEvent[]> {
-  return withPurpose('查詢本季所有打球日', async () =>
-    queryAlignedToIds({
+  return withPurpose('查詢本季所有打球日', async () => {
+    const events = await queryAlignedToIds({
       databaseId: env.NOTION_DB_CALENDAR,
       filter: { property: '季度', relation: { contains: season.pageId } },
       ids: season.playDatePageIds,
       toRecord: pageToEvent,
       fetchOne: async (pageId) => pageToEvent(await notionGet(`/pages/${pageId}`) as PageObjectResponse),
-    }),
-  );
+    });
+    return events.filter((e) => !e.isPaused);
+  });
 }
 
 // updateAbsentees 是整包覆寫（非增量 patch），呼叫端必須確保傳入完整的 absentees 清單

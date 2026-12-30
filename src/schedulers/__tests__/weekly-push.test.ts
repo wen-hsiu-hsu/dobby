@@ -145,22 +145,6 @@ describe('sendWeeklyPush', () => {
     expect(summary.title).toBe('本週打球');
   });
 
-  it('shows the paused card (title「本週活動暫停」, no footer/capacity) instead of the attendance card when the event is paused', async () => {
-    findByDateMock.mockResolvedValue(makeCalendarEvent({ date: nextSaturday, isPaused: true }));
-
-    await sendWeeklyPush();
-
-    const bubble = pushedBubble();
-    const titleRow = bubble.hero.contents[1].contents[1].contents[0];
-    expect(titleRow.contents[1]).toMatchObject({ text: '本週活動暫停' });
-    expect(bubble.footer).toBeUndefined();
-
-    const altText = pushedAltText();
-    expect(altText).toContain(nextSaturday);
-    expect(altText).toContain('本週活動暫停');
-    expect(altText).not.toContain('應到');
-  });
-
   it('builds a numbered guest list with filled and empty slots, and reports courts/fee/attendance', async () => {
     findByDateMock.mockResolvedValue(
       makeCalendarEvent({ date: nextSaturday, guests: ['小明', '小華'] })

@@ -455,9 +455,9 @@ function messageClassifiedEntry(group: FlowGroup): LogEntry | undefined {
   return flattenEntries(group).find((e) => e.msg === MESSAGE_CLASSIFIED_MSG);
 }
 
-/** AI 群組的召喚（`services/ai/responder.ts`）：不論回不回覆都是刻意的，也不是一般對話。 */
-function isSummonEvent(group: FlowGroup): boolean {
-  return flattenEntries(group).some((e) => e.msg === 'AI responder');
+/** AI 群組的召喚或插話（`services/ai/responder.ts`）：不論回不回覆都是刻意的，也不是一般對話。 */
+function aiResponderEntry(group: FlowGroup): LogEntry | undefined {
+  return flattenEntries(group).find((e) => e.msg === 'AI responder');
 }
 
 /**
@@ -622,6 +622,8 @@ const SCHEDULE_ORIGIN_MARKERS: Array<[string, string]> = [
   ['AI group status refresh failed', 'group-status-refresh'],
   ['AI holiday refresh complete', 'holiday-refresh'],
   ['AI holiday refresh failed', 'holiday-refresh'],
+  ['AI memory summary', 'memory-summary'],
+  ['AI memory summary failed', 'memory-summary'],
 ];
 
 /**
@@ -659,7 +661,9 @@ function eventMergeKey(kind: EventKind, origin: string, status: EventStatus): st
 
 /** 「來自」欄位——訊息事件是指令類型，排程事件是排程檔案名稱，其餘退回一個通用標籤。 */
 function groupOrigin(group: FlowGroup, kind: EventKind): string {
-  if (isSummonEvent(group)) return 'AI 召喚';
+  const responder = aiResponderEntry(group);
+  // 插話之前的 log 沒有 trigger，都是召喚。
+  if (responder) return responder['trigger'] === 'interject' ? 'AI 插話' : 'AI 召喚';
   if (kind === 'command') {
     const classified = messageClassifiedEntry(group);
     if (classified && typeof classified['commandType'] === 'string') return classified['commandType'];
@@ -704,7 +708,7 @@ function groupStatus(group: FlowGroup, kind: EventKind): EventStatus {
   // 看起來像指令、但整個流程從頭到尾沒有送出任何 LINE 回覆——通常代表指令
   // 解析失敗（例如日期格式不符），使用者完全沒收到反應。這種「安靜的
   // 失敗」值得跟真正的錯誤分開標示，方便定期檢查是不是指令說明不夠清楚。
-  if (kind === 'command' && !group.end && !isSummonEvent(group)) return 'warn';
+  if (kind === 'command' && !group.end && !aiResponderEntry(group)) return 'warn';
   if (flat.some(isDegradationEntry)) return 'degraded';
   // 走到這裡剩下的 error/fatal 只可能是降級訊息，而有降級訊息的事件上一步
   // 已經回傳 degraded，所以只剩 warn 要看。

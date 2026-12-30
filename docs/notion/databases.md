@@ -88,7 +88,7 @@ USERS 的 `Registered name` 關聯至此資料庫，建立 LINE 帳號與球員�
 | `每人平均場租`、`每人平均場租（特殊狀況）` | 程式已不讀（2026-10-01 起 `{PRICE_PER_PERSON_FOR_SEASON}` 改讀 `每人實際收費`）。前者只出現在全欄位寬表，後者不在任何視圖 |
 | `場租總金額` | formula，本季場租總額，`news` 指令 `{TOTAL_PRICE}` |
 | `每場/小時 定價` | 場地每小時定價，`season` 指令 `{COURT_PRICE}` |
-| `打球日` | Relation，關聯至「行事曆」（雙向，對應行事曆的 `季度`），本季所有打球日，`news` 指令 `{LIST_ALL_DATES}`／`season` 指令 `{PLAY_DATES}` |
+| `打球日` | Relation，關聯至「行事曆」（雙向，對應行事曆的 `季度`），本季所有打球日，`news` 指令 `{LIST_ALL_DATES}`／`season` 指令 `{PLAY_DATES}`（程式會跳過 `類型=打球暫停` 的那幾天） |
 | `報名人數` | formula，`報名人` 的數量。bot 不讀，但管理員的「收費」視圖會看，也餵 `每人平均場租` |
 | `公告` | Relation，關聯至「所有公告」（雙向，對應所有公告的 `季度`）。bot 不讀，手動 |
 | `備註`、`合約` | 手動（rich_text、files），bot 不讀 |
@@ -109,7 +109,7 @@ USERS 的 `Registered name` 關聯至此資料庫，建立 LINE 帳號與球員�
 | `時間` | 活動日期（通常是週六），報名系統以此欄位查詢當週活動。⚠️ 不要跟 `名稱`（title 欄位，內容通常也是日期字串）搞混，查詢用的是 `時間` |
 | `請假人` | Relation，關聯至「人員清單」（雙向，對應人員清單的 `📅 行事曆`），記錄本週請假的季租球員。⚠️ 同樣受 25 筆截斷限制，且 `updateAbsentees` 是整包覆寫（非增量 patch）——若讀取時沒有透過 `getFullRelation` 補齊完整清單就整包寫回，會把第 26 筆以後的請假紀錄永久刪除。唯一安全的來源是 `calendar-repository.ts` 的 `pageToEvent()`，不要用其他管道拼湊這個陣列 |
 | `零打` | Multi-select，記錄本週補位名單（guest 名稱字串）。⚠️ multi_select 的選項用名稱去重，陣列裡出現重複字串會被 Notion 靜默合併成一筆、無聲遺失資料，寫入前必須確保完整清單裡沒有重複字串，見 `docs/adr/0004-guest-name-must-be-globally-unique.md` |
-| `類型` | 若為「打球暫停」，報名和推播都會顯示暫停 |
+| `類型` | 若為「打球暫停」，這週當成不打球：`+N` 被拒、`假`／`銷假` 不寫入（[registration.md](../registration.md#請假邏輯)）、週日推播只送「下週停打」（[schedulers.md](../schedulers.md)）、`news`／`season` 的日期列表不列（[commands.md](../commands.md)） |
 | `名稱` | title，內容通常是日期字串。bot 不讀，但這是管理員看月曆視圖的主欄位 |
 | `詳細內容` | 手動備註，bot 不讀；月曆視圖會顯示 |
 | `季度` | Relation，季租承租紀錄 `打球日` 的反向欄位（每頁限 1 季）。`findPlayDatesOfSeason()` 用它反查本季打球日（見「人員清單」小節） |

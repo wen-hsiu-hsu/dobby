@@ -28,12 +28,14 @@ export async function replyMessage(replyToken: string, messages: Message[]): Pro
 }
 
 // Returns the IDs LINE assigned to the sent messages; [] when the reply failed or the
-// response carried none (the SDK returns null for an empty body).
+// response carried none (the SDK returns null for an empty body). `quote: false` sends without
+// quoting the inbound message, for a reply that answers nobody in particular.
 export async function replyMessageWithIds(
   replyToken: string,
-  messages: Message[]
+  messages: Message[],
+  { quote = true }: { quote?: boolean } = {}
 ): Promise<string[]> {
-  const messagesToSend = withQuoteToken(messages);
+  const messagesToSend = quote ? withQuoteToken(messages) : messages;
   const messageContents = messages.map(summarizeMessageForLog);
   const sendId = randomBytes(3).toString('hex');
   logger.info({ method: METHOD, path: PATH, sendId, messageCount: messages.length }, 'LINE reply');

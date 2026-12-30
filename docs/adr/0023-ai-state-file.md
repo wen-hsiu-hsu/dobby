@@ -1,5 +1,9 @@
 # AI 狀態寫進一個檔案
 
+> 後續變更：見 [ADR 0024](0024-group-memory.md)（狀態檔加上群組記憶 `memories`，用 `default` 不升版本）
+>
+> 後續變更：見 [ADR 0025](0025-interjection-and-mood.md)（`limits` 加上插話次數 `interjections`，同樣用 `default`）
+
 讓 Dobby 重啟（含每次部署）後還記得冷卻、今日次數、額度狀態和群組聊過的話。行為見 [`../ai.md`](../ai.md#狀態檔)，以下是決定了什麼、為什麼。推翻 [ADR 0021](0021-ai-persona-summon.md) 的「狀態全在記憶體」。
 
 ## 決定

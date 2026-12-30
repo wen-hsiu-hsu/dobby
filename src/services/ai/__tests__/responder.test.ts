@@ -4,8 +4,9 @@ import { logger } from '../../../utils/logger.js';
 import { replyMessageWithIds } from '../../line/reply-service.js';
 import { resetContext, setGroupStatus } from '../context.js';
 import { addToWindow, getWindow, resetWindows } from '../conversation-window.js';
-import { recentAiReplyIds, resetLimits } from '../limits.js';
-import { respondToSummon, type Summon } from '../responder.js';
+import { markQuotaExhausted, recentAiReplyIds, resetLimits } from '../limits.js';
+import { addMemory, resetMemories } from '../memory.js';
+import { maybeInterject, respondToSummon, type Summon } from '../responder.js';
 import { callAi, type AiResult } from '../workers-ai-client.js';
 
 vi.mock('../workers-ai-client.js');
@@ -58,6 +59,7 @@ beforeEach(() => {
   resetLimits();
   resetWindows();
   resetContext();
+  resetMemories();
   let sent = 0;
   vi.mocked(replyMessageWithIds).mockImplementation(async () => [`sent-${++sent}`]);
   vi.mocked(callAi).mockResolvedValue(answer('Dobby 在。Dobby 一直都在。'));
@@ -101,6 +103,23 @@ describe('respondToSummon', () => {
     expect(vi.mocked(callAi).mock.calls[0]![0][1]!.content).toContain('- 下次打球：1/2（六），零打剩 3 個名額');
   });
 
+  it("tells the AI Dobby's mood", async () => {
+    await respondToSummon(summon());
+
+    expect(vi.mocked(callAi).mock.calls[0]![0][1]!.content).toContain('- 心情：平靜（淡淡地吐槽，正常長度）');
+  });
+
+  it("tells the AI this group's memories, and no other group's", async () => {
+    addMemory('group-secret', '尾牙去吃熱炒', 'admin', NOON);
+    addMemory('group-other', '別群的事', 'admin', NOON);
+
+    await respondToSummon(summon());
+
+    const prompt = vi.mocked(callAi).mock.calls[0]![0][1]!.content;
+    expect(prompt).toContain('群組記憶：\n- （12/25 記）尾牙去吃熱炒');
+    expect(prompt).not.toContain('別群的事');
+  });
+
   it('counts the deadline from when the event arrived, not from when the AI is asked', async () => {
     await respondToSummon(summon({ receivedAt: NOON - 5000 }));
 
@@ -111,7 +130,7 @@ describe('respondToSummon', () => {
     await respondToSummon(summon());
 
     expect(responderLogs()).toEqual([
-      { outcome: 'replied', reason: undefined, ...meta, promptTokens: 700, completionTokens: 20, neurons: 34.4 },
+      { outcome: 'replied', trigger: 'summon', reason: undefined, ...meta, promptTokens: 700, completionTokens: 20, neurons: 34.4 },
     ]);
     const everyLog = JSON.stringify(
       [logger.info, logger.warn, logger.error, logger.debug].flatMap((log) => vi.mocked(log).mock.calls),
@@ -195,7 +214,7 @@ describe('respondToSummon', () => {
     await respondToSummon(summon());
 
     expect(sentTexts()).toEqual([]);
-    expect(responderLogs()).toEqual([{ outcome: 'silent', reason: 'ai-error:timeout', ...meta }]);
+    expect(responderLogs()).toEqual([{ outcome: 'silent', trigger: 'summon', reason: 'ai-error:timeout', ...meta }]);
   });
 });
 
@@ -241,5 +260,97 @@ describe('exhausted quota', () => {
     await respondToSummon(summon());
     expect(sentTexts().at(-1)).toBeOneOf(OFF_DUTY);
     expect(responderLogs().at(-1)).toEqual(expect.objectContaining({ outcome: 'off-duty-notice' }));
+  });
+});
+
+describe('maybeInterject', () => {
+  const always = () => 0;
+  const target = () => {
+    const { userId: _userId, ...rest } = summon();
+    return rest;
+  };
+
+  // With the message from beforeEach, five messages in the last ten minutes.
+  beforeEach(() => {
+    for (const [i, text] of ['晚上吃什麼', '鹽酥雞', '好喔', '走'].entries()) {
+      addToWindow('group-secret', { messageId: `c-${i}`, at: NOON, name: '阿明', text, isDobby: false });
+    }
+  });
+
+  it('says one short line without quoting anyone', async () => {
+    await maybeInterject(target(), always);
+
+    const [messages] = vi.mocked(callAi).mock.calls[0]!;
+    expect(messages[0]!.content).toContain('30 字以內');
+    expect(messages[1]!.content).toContain('沒人叫 Dobby');
+    expect(vi.mocked(replyMessageWithIds)).toHaveBeenCalledWith('token', [{ type: 'text', text: 'Dobby 在。Dobby 一直都在。' }], {
+      quote: false,
+    });
+    expect(recentAiReplyIds(NOON)).toEqual(new Set(['sent-1']));
+    expect(responderLogs()).toEqual([expect.objectContaining({ outcome: 'replied', trigger: 'interject' })]);
+  });
+
+  it('does not ask the AI when the roll fails', async () => {
+    await maybeInterject(target(), () => 0.5);
+
+    expect(callAi).not.toHaveBeenCalled();
+    expect(responderLogs()).toEqual([]);
+  });
+
+  it('counts only a sent line, and waits 10 minutes after one that was not', async () => {
+    vi.mocked(callAi).mockResolvedValueOnce(answer('[沉默]'));
+    await maybeInterject(target(), always);
+    expect(sentTexts()).toEqual([]);
+
+    vi.advanceTimersByTime(9 * 60_000);
+    await maybeInterject(target(), always);
+    expect(callAi).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(60_000);
+    addToWindow('group-secret', { messageId: 'c-late', at: Date.now(), name: '阿明', text: '還在嗎', isDobby: false });
+    for (const i of [1, 2, 3, 4]) {
+      addToWindow('group-secret', { messageId: `c-late-${i}`, at: Date.now(), name: '阿明', text: '嗯', isDobby: false });
+    }
+    await maybeInterject(target(), always);
+    expect(sentTexts()).toHaveLength(1);
+  });
+
+  it('waits 2 hours after a sent line', async () => {
+    await maybeInterject(target(), always);
+    expect(sentTexts()).toHaveLength(1);
+
+    // Past the 30 minutes after Dobby spoke, with a lively chat again.
+    vi.advanceTimersByTime(31 * 60_000);
+    for (const i of [1, 2, 3, 4, 5]) {
+      addToWindow('group-secret', { messageId: `c-again-${i}`, at: Date.now(), name: '阿明', text: '嗯', isDobby: false });
+    }
+    await maybeInterject(target(), always);
+
+    expect(callAi).toHaveBeenCalledTimes(1);
+    expect(responderLogs().at(-1)).toEqual(expect.objectContaining({ outcome: 'skipped', reason: 'interject-limit' }));
+  });
+
+  it('cuts a line longer than 30 characters at a sentence end', async () => {
+    vi.mocked(callAi).mockResolvedValueOnce(answer('Dobby 覺得今天的晚餐應該吃鹽酥雞。但是 Dobby 只能聞電路板！'));
+    await maybeInterject(target(), always);
+
+    expect(sentTexts()).toEqual(['Dobby 覺得今天的晚餐應該吃鹽酥雞。']);
+  });
+
+  it('marks the quota used up but sends nobody the off-duty line', async () => {
+    vi.mocked(callAi).mockResolvedValueOnce(quota);
+    await maybeInterject(target(), always);
+
+    expect(sentTexts()).toEqual([]);
+    later();
+    await respondToSummon(summon());
+    expect(sentTexts()).toEqual([expect.toBeOneOf(OFF_DUTY)]);
+  });
+
+  it('does nothing when the quota is already used up', async () => {
+    markQuotaExhausted(NOON);
+    await maybeInterject(target(), always);
+
+    expect(callAi).not.toHaveBeenCalled();
   });
 });

@@ -10,6 +10,9 @@ export enum CommandType {
   NEWS = 'news',                   // @Dobby news / announcement / 公告
   PAYMENT = 'payment',             // @Dobby payment / 付款
   SEASON_ANNOUNCEMENT = 'season_announcement', // @Dobby season 2026Q2（管理員限定）
+  MEMORY_LIST = 'memory_list',     // @Dobby 記憶（管理員、私訊限定）
+  MEMORY_FORGET = 'memory_forget', // @Dobby 忘記 3（管理員、私訊限定）
+  MEMORY_ADD = 'memory_add',       // @Dobby 記住 內容（管理員、私訊限定）
   UNKNOWN = 'unknown',
 }
 
@@ -20,6 +23,8 @@ export interface ParsedCommand {
   delta?: string;
   /** For season_announcement: the raw season code as typed (e.g. "2026Q2", "2026-q2") */
   seasonArg?: string;
+  /** For memory_forget and memory_add: everything after the keyword, possibly empty. */
+  memoryArg?: string;
 }
 
 export interface RegistrationTarget {

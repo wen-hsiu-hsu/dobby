@@ -197,4 +197,18 @@ describe('parseCommand', () => {
       expect(cmd?.delta).toBe('+1');
     });
   });
+
+  it.each([
+    ['@Dobby 記憶', CommandType.MEMORY_LIST, undefined],
+    ['@Dobby 忘記 3', CommandType.MEMORY_FORGET, '3'],
+    ['@Dobby 忘記', CommandType.MEMORY_FORGET, ''],
+    ['@Dobby 記住 尾牙去吃 熱炒', CommandType.MEMORY_ADD, '尾牙去吃 熱炒'],
+    ['@Dobby 記住', CommandType.MEMORY_ADD, ''],
+  ])('parses %s as a memory command', (text, type, memoryArg) => {
+    expect(parseCommand(text)).toEqual({ type, rawText: text, ...(memoryArg !== undefined && { memoryArg }) });
+  });
+
+  it.each(['@Dobby 記住喔', '@Dobby 忘記帶拍了', '@Dobby 記憶力好差'])('leaves %s as UNKNOWN chat', (text) => {
+    expect(parseCommand(text)?.type).toBe(CommandType.UNKNOWN);
+  });
 });

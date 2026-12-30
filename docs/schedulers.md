@@ -18,7 +18,7 @@
 
 ### 訊息格式
 
-推播的是 LINE Flex 卡片，不是純文字——版面（照片、徽章、進度條、零打名單、請假名單、底部按鈕）跟報名／請假的狀態卡是同一套產生器（`src/commands/registration/flex-status-card.ts`），細節見 [registration.md](registration.md#狀態卡flex)。正常週徽章灰底＋calendar-check-dark 圖示，標題「本週打球」，副標題「不能到請喊聲」（場地數跟季預設不同時是「不能到請喊聲・本週 N 面場」）；「本週出席」＝季租出席（`presentSeasonMembers`）＋零打數，不是只算季租——這是刻意的語意變更，舊文字版的「應到」只算季租，理由見 ADR 0011。
+推播的是 LINE Flex 卡片，不是純文字（打球暫停週例外，見下方）——版面（照片、徽章、進度條、零打名單、請假名單、底部按鈕）跟報名／請假的狀態卡是同一套產生器（`src/commands/registration/flex-status-card.ts`），細節見 [registration.md](registration.md#狀態卡flex)。正常週徽章灰底＋calendar-check-dark 圖示，標題「本週打球」，副標題「不能到請喊聲」（場地數跟季預設不同時是「不能到請喊聲・本週 N 面場」）；「本週出席」＝季租出席（`presentSeasonMembers`）＋零打數，不是只算季租——這是刻意的語意變更，舊文字版的「應到」只算季租，理由見 ADR 0011。
 
 卡片帶不了單一字串，`/logs` 頁面跟 LINE 推播通知彈出的內容都是 `buildStatusCardAltText()` 組出的精簡文字版（altText），例如：
 
@@ -36,7 +36,7 @@
 
 `場地` 行顯示本週實際採用的場地數（行事曆 `場地數` 優先，未填用季預設，見 [registration.md](registration.md#容量計算公式)）；若跟季預設不同，會加註「（本週調整）」，例如 `場地：1 面（本週調整）`，讓換季複製頁面帶錯的值在週日推播時被看到。卡片本身的零打名單只列已報名者，空位合併成一行「還有 N 個空位」（額滿時不出現這行）；`請假` 的空白名字顯示「（未命名）」（同報名卡，見 registration.md）；有多人時用頓號（`、`）分隔真實姓名，沒人請假顯示「無」，永遠完整列出不截斷。
 
-若活動狀態為「打球暫停」，卡片改用簡化版：只留照片、日期與費用行、徽章（灰底＋ban-dark 圖示）、標題「本週活動暫停」，拿掉右上剩餘名額／進度條、零打名單／請假／本週出席三段內文、底部按鈕，內文改放一行灰字「本週因故暫停，恢復後另行公告」。altText：
+若活動狀態為「打球暫停」，週日推播**不送卡片**，只送一句純文字「下週停打」（2026-12-28 起，推翻 ADR 0011「推播和 `next` 一致」這一點）。`@Dobby next` 則改用簡化版卡片：只留照片、日期與費用行、徽章（灰底＋ban-dark 圖示）、標題「本週活動暫停」，拿掉右上剩餘名額／進度條、零打名單／請假／本週出席三段內文、底部按鈕，內文改放一行灰字「本週因故暫停，恢復後另行公告」。altText：
 
 ```
 本週活動暫停
@@ -116,3 +116,13 @@
   - 丟掉 `星期六、星期日` 和軍人節（只有軍人放假）。名稱用 `name`，`補假` 這類 `name` 是 null 的改用 `description`。
 - 失敗時兩者都沿用上一次的結果，記一行 warn `AI group status refresh failed`／`AI holiday refresh failed`。假日要等隔天 00:05 或重啟才會再抓。
 - 每次執行包在 `runWithContext` 裡，`/logs` 上是「排程」卡片，「來自」顯示 `group-status-refresh`／`holiday-refresh`。成功的群組近況跟讀取快取重載折疊在一起（[logging.md](logging.md#連續-r2-同步讀取快取重載折疊成一列)）。
+
+## AI 群組記憶整理
+
+**觸發時間：** 只在 `AI_ENABLED=true` 時啟動。每天 08:10（Asia/Taipei），啟動時不跑。Cloudflare 免費額度在 08:00 重置，排在剛重置後，不會吃掉前一天最後的召喚額度。
+
+**實作：** `summarizeMemories()`（`src/schedulers/ai-context-refresh.ts`）對 `AI_GROUP_IDS` 每個群組依序呼叫 `summarizeGroup()`（`src/services/ai/memory.ts`）。整理規則見 [ai.md](ai.md#群組記憶)。
+
+- 一個群組一次 AI 呼叫，用量推算 Gemma 約 30～150 neurons（看當天聊多少，最多 200 則），退到 Qwen 約 4.5 倍。沒有新對話或記憶已滿時不呼叫。逾時比召喚長（見 [ai.md](ai.md#群組記憶)）。
+- 失敗不重試，等隔天。某個群組丟出例外時記 warn `AI memory summary failed`，繼續下一個群組。
+- 整輪包在一個 `runWithContext` 裡，`/logs` 上是一張「排程」卡片，「來自」顯示 `memory-summary`。

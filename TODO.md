@@ -19,6 +19,7 @@
     - 在 Notion 改自己 USERS 的 `is_admin`，約 15 分鐘內（下一輪重載後）權限才跟著變，是預期的
     - `/logs` 頁首「遮蔽 ID」右邊的「清除快取」：在 Notion 改季租名單或自己的 `is_admin` 後按一下，按鈕顯示「已清除並重載（N／M 筆）」，接著下的指令馬上反映新資料；`/logs` 多一張「來自」`read-cache-clear` 的卡片，沒被折疊進定時重載
 - [ ] AI 群組近況與假日（[`docs/ai.md`](docs/ai.md#群組近況與假日)）部署後（需 `AI_ENABLED=true`），到 `/logs` 排程分頁確認：`AI group status refresh complete` 的名額、請假人數跟 `@Dobby next` 的卡片一致；`AI holiday refresh complete` 有出現（Pi 連得到假日 API）；群組近況併在「讀取快取重載 × N」裡。再到群組問一次「Dobby 這週還有名額嗎」看回答
+- [ ] AI 群組記憶（[`docs/ai.md`](docs/ai.md#群組記憶)）部署後（需 `AI_ENABLED=true`）：私訊 Dobby `@Dobby 記住 測試記憶` → `@Dobby 記憶` 看得到 → 到群組召喚一次，回答可能帶到它 → `@Dobby 忘記 <編號>`。隔天 08:10 後到 `/logs` 排程分頁看「來自」`memory-summary` 的卡片，`AI memory summary` 的 `outcome`、`added` 合理，再用 `@Dobby 記憶` 看 AI 記了什麼，有不該記的（報名、付款、個人的事）用 `忘記` 刪掉並回報
 - [ ] Pi `/logs` footer 的「R2 備份」徽章：確認 R2 同步有啟用、最近一次成功（徽章語意見 `docs/logging.md`）。本機 log 只留約 7 天，季末對帳要靠 R2（`/logs` 讀不到 R2，要下載後用 `jq` 查）
 - [ ] 報名／請假 Flex 卡（[ADR 0010](docs/adr/0010-registration-status-flex-card.md)）：另加深色模式；文字疊在照片上仍清楚（深淺色漸層遮罩都看）；底部三顆按鈕 `+1 零打`／`−1 零打`／`請假`
 - [ ] 指令清單 Flex 卡（[ADR 0012](docs/adr/0012-command-list-flex-card.md)）：一般成員和管理員各下一次 `@Dobby 指令`，每列、每顆按鈕都按過；一般成員看不到「管理員專用」區、查詢區第一列是「本週打球資訊」（[ADR 0019](docs/adr/0019-members-verify-timeout-via-next.md)）；「下一季公告草稿」送出的是下一季
@@ -32,7 +33,7 @@
 
 - [ ] 週報推播／`@Dobby next` Flex 卡（[ADR 0011](docs/adr/0011-weekly-status-flex-card.md)）：下 `@Dobby next` 即可，輸出應跟週日 09:00 推播一樣；一般成員下也回同一張卡，不再回「僅限管理員」
     - 正常週：灰底徽章＋`calendar-check-dark.png`、標題「本週打球」、副標題「不能到請喊聲」；當週場地數與季預設不同時副標題變「不能到請喊聲・本週 N 面場」、altText 場地行有「（本週調整）」；底部按鈕跟報名卡一致
-    - 暫停週（Notion 行事曆活動狀態設「打球暫停」）：灰底＋`ban-dark.png`、標題「本週活動暫停」；剩餘名額／進度條與三段內文都不見，改成一行灰字「本週因故暫停，恢復後另行公告」；沒有按鈕
+    - 暫停週（Notion 行事曆活動狀態設「打球暫停」）：只有這裡跟推播不同，推播只送「下週停打」一句；`next` 是灰底＋`ban-dark.png`、標題「本週活動暫停」；剩餘名額／進度條與三段內文都不見，改成一行灰字「本週因故暫停，恢復後另行公告」；沒有按鈕
 
 - [ ] 報名／請假逾時訊息與 `next` 處理中提醒（[ADR 0019](docs/adr/0019-members-verify-timeout-via-next.md)）：同一人用卡片按鈕連按約 12 次 `+1 零打`／`−1 零打`（每則佔鎖約 1 秒，要明顯快於每秒 1 則才會積到第 10 則以後；手打太慢）
     - 排在後面、還沒開始的回「前面的操作處理較久，這次操作已排隊，會依序處理…」。「…可能已經完成…」只有逾時剛好落在某則執行中時才會出現，沒看到不算失敗
@@ -51,10 +52,8 @@
 
 ## 規劃中功能（尚未開發）
 
-- [ ] **AI 人設遇到真的難過的訊息一律沉默** —— `src/services/ai/prompt.ts:43` 允許「簡短關心或 [沉默]」，12-25 實測 `11-sad` 兩個模型 6 次全沉默（`docs/ai-persona/model-test/results/2026-12-25T17-34-05`），規格期待嘴硬但溫柔的一句關心。改 prompt 後要重跑 `run.mjs --v1 --runs 3`
-
-- [ ] **AI 召喚時限從各事件開始處理起算，同一個 webhook 裡排後面的召喚可能超過 replyToken 期限** —— `src/handlers/message-handler.ts:74` 的 `receivedAt = Date.now()` 傳進 `src/services/ai/responder.ts` 的 `callAi(..., summon.receivedAt + env.AI_TOTAL_DEADLINE_MS)`。`src/handlers/event-router.ts:9` 逐一 await 同一個 webhook 裡的事件，所以後面的事件開始時，前面的 AI 呼叫可能已經用掉最多 20 秒（`AI_TOTAL_DEADLINE_MS` 預設 20000）。replyToken 在收到 webhook 後約 1 分鐘失效。
-    - 是潛在 bug，現在很少發生：同一群的第二則召喚會被 20 秒群組冷卻（`src/services/ai/limits.ts` 的 `GROUP_COOLDOWN_MS`）擋掉，要前一次 AI 呼叫幾乎用滿 20 秒才會放行，第三則才可能超過 1 分鐘；`AI_GROUP_IDS` 只有一個群組時不會有跨群的情況。發生時的樣子：AI 回答了、neurons 也用了，但送不出去，`AI responder` 記 `outcome: reply-failed`。加 AI 群組或調大 `AI_TOTAL_DEADLINE_MS` 會讓機率變高。
+- [ ] **AI 召喚時限從各事件開始處理起算，同一個 webhook 裡排後面的召喚可能超過 replyToken 期限** —— `src/handlers/message-handler.ts:73` 的 `receivedAt = Date.now()` 傳進 `src/services/ai/responder.ts` 的 `callAi(..., target.receivedAt + env.AI_TOTAL_DEADLINE_MS)`。`src/handlers/event-router.ts:9` 逐一 await 同一個 webhook 裡的事件，所以後面的事件開始時，前面的 AI 呼叫可能已經用掉最多 20 秒（`AI_TOTAL_DEADLINE_MS` 預設 20000）。replyToken 在收到 webhook 後約 1 分鐘失效。
+    - 是潛在 bug，現在很少發生：同一群的第二則召喚會被 20 秒群組冷卻（`src/services/ai/limits.ts` 的 `GROUP_COOLDOWN_MS`）擋掉，要前一次 AI 呼叫幾乎用滿 20 秒才會放行，第三則才可能超過 1 分鐘；`AI_GROUP_IDS` 只有一個群組時不會有跨群的情況。發生時的樣子：AI 回答了、neurons 也用了，但送不出去，`AI responder` 記 `outcome: reply-failed`。加 AI 群組或調大 `AI_TOTAL_DEADLINE_MS` 會讓機率變高。隨機插話（`maybeInterject`）也會在同一條路徑上呼叫 AI，讓排在後面的事件（包括指令）多等最多 20 秒；插話一天最多 2 次、失敗後停 10 分鐘，影響有限。
     - 如果要處理：時限取 `receivedAt + AI_TOTAL_DEADLINE_MS` 和「LINE 的 `event.timestamp` + 不到 60 秒的餘裕」兩者較早的。陷阱：不能直接把 `receivedAt` 換成 `event.timestamp`，那樣排後面的事件時限可能已經過了，`src/services/ai/workers-ai-client.ts:62` 的 `setTimeout` 拿到負數會立刻中止，本來送得出去的回覆也變沉默；Pi 和 LINE 的時鐘差也要算進餘裕。
 
 - [ ] **成就系統（含賽季彩蛋）** —— 規則見 [`docs/achievements-rulebook.md`](docs/achievements-rulebook.md)。只有遊戲規則，**沒有實作設計、未排入開發**，不是急件。開工前要注意：

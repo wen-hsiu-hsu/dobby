@@ -1,4 +1,3 @@
-const MAX_CHARS = 40;
 const MIN_TRUNCATED_CHARS = 6;
 const SIMILARITY_LIMIT = 0.6;
 // The same 20 lines the prompt asks the model not to repeat (RECENT_DOBBY_REPLIES in prompt.ts).
@@ -24,7 +23,7 @@ const stripSpeaker = (text: string) => text.replace(/^Dobby\s*[：:]\s*/i, '');
 const stripQuotes = (text: string) => text.replace(/^(?:「([^「」]*)」|"([^"]*)"|“([^“”]*)”)$/, '$1$2$3');
 
 /** Cleans up a model reply, or says why Dobby should keep quiet. `dobbyLines` is what Dobby has said, oldest first. */
-export function guardReply(raw: string, dobbyLines: string[]): GuardResult {
+export function guardReply(raw: string, dobbyLines: string[], maxChars = 40): GuardResult {
   const trimmed = raw.replace(/<think>[\s\S]*?(?:<\/think>|$)/g, '').trim();
   let text = stripSpeaker(stripQuotes(stripSpeaker(trimmed))).trim();
   if (!text || SILENT.test(text)) return { ok: false, reason: 'ai-silent' };
@@ -38,8 +37,8 @@ export function guardReply(raw: string, dobbyLines: string[]): GuardResult {
   if (!text) return { ok: false, reason: 'ai-silent' };
 
   const chars = [...text];
-  if (chars.length > MAX_CHARS) {
-    const head = chars.slice(0, MAX_CHARS);
+  if (chars.length > maxChars) {
+    const head = chars.slice(0, maxChars);
     const end = Math.max(...[...'。！？…'].map((mark) => head.lastIndexOf(mark)));
     if (end + 1 < MIN_TRUNCATED_CHARS) return { ok: false, reason: 'guard-too-long' };
     text = head.slice(0, end + 1).join('');

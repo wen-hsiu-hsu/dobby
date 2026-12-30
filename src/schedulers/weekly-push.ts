@@ -1,4 +1,5 @@
 import cron from 'node-cron';
+import type { messagingApi } from '@line/bot-sdk';
 import { pushMessage } from '../services/line/push-service.js';
 import { getEventOccupancy } from '../services/notion/event-occupancy.js';
 import { buildWeeklyStatusReply } from '../commands/weekly-status-message.js';
@@ -31,9 +32,10 @@ async function doSendWeeklyPush(): Promise<void> {
       return;
     }
 
-    const reply = await buildWeeklyStatusReply(occupancy, nextSaturday);
-
-    const messages = [reply];
+    // 暫停週只送一句話，不送 `@Dobby next` 那張暫停卡（ADR 0011 的後續變更）
+    const messages: messagingApi.Message[] = occupancy.event.isPaused
+      ? [{ type: 'text', text: '下週停打' }]
+      : [await buildWeeklyStatusReply(occupancy, nextSaturday)];
 
     let succeeded = 0;
     let failed = 0;
