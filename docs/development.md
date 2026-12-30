@@ -93,6 +93,17 @@ dc up -d db admin
 - **多份工作目錄同時跑**：每份換一個 `-p <名稱>`（容器和資料 volume 就分開），並用 `export DB_PORT=5442 ADMIN_PORT=8098` 換主機埠（預設 5432、8088）。
 - **手機連本機後台**：`ADMIN_BIND=0.0.0.0` 再 `dc up -d admin`，同一個區網的手機開 `http://<電腦 IP>:8088/admin`。`db` 一律只綁 `127.0.0.1`。
 - **改 schema**：新增一支 migration（不改舊的），`dc run --rm admin php artisan migrate`，再 `COMPOSE_PROJECT_NAME=dobby-dev bash scripts/check-schema-dump.sh --write` 重產 `db/schema.sql`。CI 的 `schema` job 會比對，不一樣就紅燈。
+- **後台測試**：跑在同一個 `db` 的另一個資料庫 `dobby_test`，每次都會清掉它。第一次先 `dc exec db createdb -U dobby dobby_test`，之後 `dc run --rm admin php artisan test`。CI 的 `admin-test` job 跑同一套。
+
+### 後台的操作行為
+
+- **活動**：清單分「今天以後」（由近到遠）和「過去」。新增表單預填打球、下一個沒有活動的星期六、20:00–22:00、2 面，季度依日期帶出。改日期換到別季時，只要有請假的人不是那一季的季租成員就擋下，要先銷假。
+- **零打**：在活動頁選代報的成員，一次一位。顯示名跟 bot 同一套（[registration.md](registration.md#guest-命名規則)），季度依活動日判斷。同一人有多位時，不管按哪一列刪除，刪掉的都是編號最大的那位。
+- **請假**：只能選活動日那一季、還沒請假的季租成員。
+- **打球暫停**：不能新增零打和請假（跟 bot 一樣，管理員也不行）；已經有的可以刪。
+- **成員合併**：在要消失的那位的頁面按「合併到另一位成員」。LINE 帳號、零打、請假、季租報名、收支搬到選的成員，原本那列刪掉。名冊名以選的成員為準（他沒有才沿用原本的）；兩邊都有 LINE 帳號時只留要消失那位的。同一季或同一場兩邊都有的，只留一筆；零打每一位都保留，接在後面編號。
+- **名冊名**：沒有 LINE 名稱的成員不能清空。
+- 後台沒有「新增成員」：成員由 bot 在第一次發言時建立（遷移完成前由匯入腳本灌入）。
 
 ## 環境變數
 
