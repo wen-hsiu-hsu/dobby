@@ -1,5 +1,7 @@
 # 換掉 Notion：自管 Postgres＋Filament，bot 一起搬到 Hetzner
 
+後續變更：`admin-spike/` 已刪除，正式版在 `admin/`；spike 的 README 和截圖見 [刪除前的版本](https://github.com/wen-hsiu-hsu/dobby/tree/d2cccd0/admin-spike)。
+
 把 dobby 的資料從 Notion 搬到自己管的 Postgres，管理員用 Filament 後台改資料，bot、後台、資料庫都放在使用者既有的 Hetzner 主機。選型和放置位置的比較見 [`../notion/migration-evaluation.md`](../notion/migration-evaluation.md)，spike 數字見 [`../../admin-spike/README.md`](../../admin-spike/README.md)。方向由使用者 2026-12-30 逐題拍板，2026-12-31 spike 通過，含使用者用真手機新增、修改。以下是決定了什麼、為什麼。
 
 ## 決定

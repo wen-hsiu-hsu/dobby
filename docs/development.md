@@ -68,6 +68,32 @@ Flex 卡片的圖片在本機開發時一樣讀正式的 GitHub Pages（`src/con
 
 `app` 在 dev 模式（`NODE_ENV=development`）只會把 log 印到 console，不會寫進 `logs/` 資料夾（見 `src/utils/logger.ts` 的 `isDev` 分支），所以 `/logs` 頁面在這個 flow 下看不到即時新進的 log，只能看到已經存在 `logs/` 資料夾裡的歷史檔案。
 
+## 資料庫與後台（Notion 遷移中）
+
+`migration/hetzner` 分支把資料搬到 Postgres，後台是 `admin/` 的 Laravel＋Filament（[ADR 0026](adr/0026-postgres-filament-on-hetzner.md)）。schema 由 `admin/database/migrations/` 管，bot 不改 schema；`db/schema.sql` 是它的 dump，給不裝 PHP 的地方建表用。本機不用裝 PHP 或 psql，全部在 docker 裡跑。bot 目前還沒讀這個資料庫。
+
+第一次（在 repo 根目錄）：
+
+```bash
+# compose 啟動任何服務前都要求 .env 和 .env.ngrok 存在；只起 db／admin 時，複製範本就夠
+cp -n .env.example .env; cp -n .env.ngrok.example .env.ngrok
+cp -n admin/.env.example admin/.env
+
+dc() { docker compose -f docker-compose.dev.yml -p dobby-dev "$@"; }
+dc build admin
+dc run --rm --no-deps admin composer install        # Mac 上要幾分鐘
+dc run --rm --no-deps admin php artisan key:generate
+dc run --rm admin php artisan migrate
+dc run --rm admin php artisan make:filament-user    # 後台登入帳號，跟 members 無關
+dc up -d db admin
+```
+
+後台在 `http://localhost:8088/admin`，之後只要 `dc up -d db admin`。查資料用 `dc exec db psql -U dobby -d dobby`。
+
+- **多份工作目錄同時跑**：每份換一個 `-p <名稱>`（容器和資料 volume 就分開），並用 `export DB_PORT=5442 ADMIN_PORT=8098` 換主機埠（預設 5432、8088）。
+- **手機連本機後台**：`ADMIN_BIND=0.0.0.0` 再 `dc up -d admin`，同一個區網的手機開 `http://<電腦 IP>:8088/admin`。`db` 一律只綁 `127.0.0.1`。
+- **改 schema**：新增一支 migration（不改舊的），`dc run --rm admin php artisan migrate`，再 `COMPOSE_PROJECT_NAME=dobby-dev bash scripts/check-schema-dump.sh --write` 重產 `db/schema.sql`。CI 的 `schema` job 會比對，不一樣就紅燈。
+
 ## 環境變數
 
 所有變數在 `src/config/env.ts` 用 Zod schema 驗證，缺少任何必要變數會在啟動時 `process.exit(1)`。
