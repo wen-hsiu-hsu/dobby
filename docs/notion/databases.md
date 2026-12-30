@@ -121,50 +121,10 @@ USERS 的 `Registered name` 關聯至此資料庫，建立 LINE 帳號與球員�
 
 ## 所有公告（All Announcements）
 
-**環境變數：** `NOTION_DB_ANNOUNCEMENT`
-**Repository：** `src/services/notion/announcement-repository.ts`
+**環境變數：** `NOTION_DB_ANNOUNCEMENT`（只有匯入腳本用）
+**Repository：** 無
 
-儲存各種公告和訊息模板。bot 依頁面標題（`Name`）取頁、讀頁面內文；另外兩個欄位 `Date`、`季度`（對應季租的 `公告`）bot 不讀，`季度` 也不在任何視圖裡，實際上沒在用。
-
-| 頁面標題 | 用途 |
-|---------|------|
-| `NEWS_TEMPLATE` | `@Dobby news` 指令顯示的內容；`@Dobby season` 的 `{NEW_SEASON_NEWS}` 也是這頁（代入指令指定的季，轉成純文字）。公告卡依這頁的標題區塊切段（`blocksToSections()`，見 [commands.md](../commands.md#查看公告)），想讓段落有小標，就用 Notion 的標題（heading）開頭；沒接標題的內容會變成沒有小標的段落 |
-| `PAYMENT_V2` | `@Dobby payment` 付款資訊卡、`@Dobby news` 的 `{PAYMENT_V2}` 變數、`@Dobby season` 的付款區塊與 `{PAYMENT_V2}`（`{NEW_SEASON_NEWS}` 也經由 news 的變數讀到）共用的資料：一個有開標題列的表格，欄位是 `名稱`、`帳號`、`備註`（見下方「付款表格」） |
-| `PAYMENT` | 舊的付款資訊（純文字段落）。程式已不讀（2026-10-01 `@Dobby season` 拿掉 `{PAYMENT_INFO}`），部署前的舊版仍在讀，部署後可以刪掉（見 `TODO.md`） |
-| `WELCOME_MESSAGE` | 歡迎訊息：機器人加入群組（`join`）和新成員加入群組（`memberJoined`）共用這份內容 |
-| `INTRODUCE` | `@Dobby` 自我介紹的內容 |
-| `NEW_SEASON` | `@Dobby season <季度>` 指令產生新一季公告（一段純文字＋數張 Flex 卡）的模板，見 [commands.md](../commands.md#產生新一季公告) |
-
-`getBlocks()` 會遞迴抓取 `has_children === true` 的區塊（toggle、巢狀清單等），每一層都用 `notionGetAllResults` 分頁抓完，超過 100 個區塊也不會被截斷。`blocksToText()` 輸出時子區塊依巢狀深度縮排（每層 2 個空白），`news`、`introduce`、`WELCOME_MESSAGE`、`season` 都走這個共用實作（`season` 卡片裡的表格另外依欄名解析，見 [commands.md](../commands.md#產生新一季公告)）；`payment` 和 news 的 `{PAYMENT_V2}` 讀 `PAYMENT_V2` 時，付款表格另外解析（`paymentPageToText()`，見下方「付款表格」），只有表格以外的文字和退回純文字時才用 `blocksToText()`。各種區塊的輸出方式：
-
-- `bulleted_list_item` 一律補 `• ` 前綴。
-- `numbered_list_item` 補編號：同一層連續的編號項目算同一串，中間夾了其他區塊就從 1 重新開始（跟 Notion 一樣）。編號項目底下再巢狀的編號清單照 Notion 的樣子輪替 `1.` → `a.` → `i.` → `1.`；格式只看上面有幾層編號項目，所以放在 toggle 或分欄裡的編號清單仍從 `1.` 開始。沒有文字的空項目會略過，不佔編號。Notion 較新的 API 版本會在第一項帶 `list_start_index`／`list_format`，有的話會照用（第一項是空的也會讀），但我們固定的 `2022-06-28` 版不會送。
-- `to_do` 補 `☐ `（未勾）或 `☑ `（已勾）。
-- `divider`（在 Notion 打 `---` 產生的分隔線區塊）輸出成一個 `—`，跟模板裡手打的 `—` 一樣。它**不會**當成 `season` 模板切訊息用的 `————————`，那個仍要手打。
-- 空白段落（在 Notion 按 Enter 留下的空行）保留成空行；整段內容開頭和結尾的空行會被去掉。
-- 其他有 `rich_text` 的區塊（標題、引言、toggle、callout、程式碼等）只取純文字，不加前綴；callout 的圖示、程式碼區塊的說明文字不會輸出。所有區塊的粗體、顏色等格式都會丟掉，超連結只留文字、網址會丟掉。
-- 沒有 `rich_text` 的區塊（圖片、影片、檔案、書籤、嵌入、公式區塊等）那一行略過。但如果它有子區塊，子區塊仍會輸出：分欄（`column_list`／`column`）、同步區塊（`synced_block`）裡的內容照樣出現，只是會多一層沒必要的縮排。表格例外，儲存格放在 `cells` 而不是 `rich_text`，所以整個表格的內容都不會出現。
-
-公告卡另外用 `blocksToSections()` 把頁面切成段落。只有最上層的 heading 1／2／3 和分隔線會切段：標題文字變成段落小標，分隔線只當邊界、不輸出 `—`。每段內文的轉換方式跟上面的規則完全一樣；可展開標題底下的內容就是那段的內文，不縮排。放在 toggle 或分欄裡的標題不切段，照上面的規則當作一般文字。
-
-### 付款表格（`PAYMENT_V2`）
-
-`src/services/notion/payment-methods.ts` 的 `parsePaymentTable()` 讀頁面裡**第一個有開標題列**的表格。表格要放在頁面最上層，放進 toggle 或分欄裡會讀不到（`blocksToText()` 也不輸出表格，等於整個表格消失）：
-
-- 標題列決定欄位：`名稱` 必須有；`帳號`、`備註` 可以整欄不存在。欄位依標題文字對應，調整欄位順序沒關係，但**改了標題文字（例如把「帳號」改成「帳戶」）那一欄就讀不到**。
-- 標題列以下每一列是一種付款方式。儲存格只取純文字、去掉前後空白；名稱和帳號都空白的列會略過。
-- 「帳號」格有填的列，卡片上會有「複製」按鈕，複製的是該格的原字串（不會去掉中間的空白或 `-`）。帳號超過 1000 字（LINE clipboard action 的上限）時不放按鈕，避免整則被退回。
-- 找不到可用的表格（沒有表格、沒開標題列、沒有「名稱」欄、沒有任何一列填了名稱或帳號）時，`@Dobby payment` 和 news 的 `{PAYMENT_V2}` 都改回純文字：`tablesToText()` 把每個表格的每一列串成一行（有開標題列就略過標題列），後面接表格以外的文字。`blocksToText()` 不輸出表格，所以不能只靠它，否則整頁只有表格時會回「付款資訊為空」（news 代入「（付款資訊為空）」）。
-
-### Placeholder 替換規則
-
-`WELCOME_MESSAGE` 和 `INTRODUCE` 支援以下 placeholder，系統會在發送時替換為 LINE textV2 mention：
-
-| Placeholder | 替換為 |
-|-------------|--------|
-| `{NEW_FRIEND}` | 新加入群組的成員（memberJoined 事件） |
-| `{USER}` | 觸發指令的使用者 |
-| `{MANAGER}` | `is_admin = true` 的管理員。發送時要查一次 USERS 取得管理員的 userId（`findAdmin()`，不論內容有沒有用到這個 placeholder 都會查）；有多位管理員時只取查詢結果的第一筆，順序不保證 |
+bot 已不讀這個資料庫：公告內文和付款方式在 Postgres，格式、用途和 placeholder 見 [announcements.md](../announcements.md)。這裡的頁面是匯入的來源，依頁面標題（`Name`）對應：`NEWS_TEMPLATE`、`NEW_SEASON`、`INTRODUCE`、`WELCOME_MESSAGE` 匯成同名的公告；`PAYMENT_V2` 第一個有開標題列、含 `名稱` 欄的表格匯成 `payment_methods`，表格以外的文字匯成 `PAYMENT_V2` 公告。舊的 `PAYMENT` 頁面不搬。`Date`、`季度`（對應季租的 `公告`）兩個欄位沒在用。
 
 ---
 

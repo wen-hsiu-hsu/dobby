@@ -70,7 +70,7 @@ Flex 卡片的圖片在本機開發時一樣讀正式的 GitHub Pages（`src/con
 
 ## 資料庫與後台（Notion 遷移中）
 
-`migration/hetzner` 分支把資料搬到 Postgres，後台是 `admin/` 的 Laravel＋Filament（[ADR 0026](adr/0026-postgres-filament-on-hetzner.md)）。schema 由 `admin/database/migrations/` 管，bot 不改 schema；`db/schema.sql` 是它的 dump，給不裝 PHP 的地方建表用。本機不用裝 PHP 或 psql，全部在 docker 裡跑。bot 目前還沒讀這個資料庫。
+`migration/hetzner` 分支把資料搬到 Postgres，後台是 `admin/` 的 Laravel＋Filament（[ADR 0026](adr/0026-postgres-filament-on-hetzner.md)）。schema 由 `admin/database/migrations/` 管，bot 不改 schema；`db/schema.sql` 是它的 dump，給不裝 PHP 的地方建表用。本機不用裝 PHP 或 psql，全部在 docker 裡跑。bot 的公告和付款方式已經讀這個資料庫（[announcements.md](announcements.md)），其他資料還在 Notion。
 
 第一次（在 repo 根目錄）：
 
@@ -87,6 +87,8 @@ dc run --rm admin php artisan migrate
 dc run --rm admin php artisan make:filament-user    # 後台登入帳號，跟 members 無關
 dc up -d db admin
 ```
+
+`dc up -d app`（`npm run dev:docker` 也是）會一起起 `db`，app 在容器裡用 compose 設好的 `DATABASE_URL`。不用 Docker 跑 `npm run dev` 時，`.env` 的 `DATABASE_URL` 要指到這台（`postgres://dobby:dobby@localhost:5432/dobby`）。資料庫要先建表、匯入資料，公告和付款指令才有內容。
 
 後台在 `http://localhost:8088/admin`，之後只要 `dc up -d db admin`。查資料用 `dc exec db psql -U dobby -d dobby`。
 
@@ -107,7 +109,7 @@ dc up -d db admin
 | `NOTION_DB_CALENDAR` | ✅ | 行事曆資料庫 ID |
 | `NOTION_DB_PEOPLE` | ✅ | 人員清單資料庫 ID |
 | `NOTION_DB_SEASON` | ✅ | 季租承租紀錄資料庫 ID |
-| `NOTION_DB_ANNOUNCEMENT` | ✅ | 所有公告資料庫 ID |
+| `DATABASE_URL` | ✅ | bot 用的 Postgres 連線字串 |
 | `LOGS_ACCESS_TOKEN` | ✅ | `/logs` 存取用的共享密鑰，需帶 `Authorization: Bearer <token>` 或 `?token=` query string 才能查看 |
 | `PORT` | ❌ | 伺服器 port（預設 `3000`，須為正整數，非數字字串會讓服務啟動失敗） |
 | `NODE_ENV` | ❌ | `development` 或 `production` |
@@ -152,6 +154,8 @@ npm run test:brief
 Claude Code 的專案 hook（`.claude/settings.json`）：編輯 `.ts` 後跑 `scripts/check-conventions.sh`（CLAUDE.md「專案慣例」裡能用 grep 判斷的幾條）；`git commit` 前依序跑慣例檢查、`tsc --noEmit`、`test:brief`，任一失敗就擋下。只改文件的 commit 不跑。
 
 測試框架：Vitest + supertest
+
+用到資料庫的測試需要一台 Postgres：有 Docker 就會自動起（`dobby-test-db`），或用 `TEST_DATABASE_URL` 指到現成的。寫法見 [`src/test-utils/README.md`](../src/test-utils/README.md#資料庫)。
 
 ### 測試結構
 
