@@ -1,6 +1,6 @@
 # 換掉 Notion 的評估
 
-> **狀態：方向已定（2026-12-30），還沒實裝。** 2026-12-27 清查、12-30 跟使用者逐題定案。工具都還沒安裝測試，標「推論」的要在 spike（見文末）驗證。spike 通過後寫 ADR，這份不改成決策紀錄。12-27 版傾向 Grist／NocoDB，已推翻，舊內容見 git 歷史。
+> **狀態：方向已定（2026-12-30），spike 通過（12-31，管理員真手機操作待做），還沒實裝。** 2026-12-27 清查、12-30 跟使用者逐題定案。決策紀錄見 [ADR 0026](../adr/0026-postgres-filament-on-hetzner.md)，這份不改成決策紀錄。12-27 版傾向 Grist／NocoDB，已推翻，舊內容見 git 歷史。
 
 目標：把 dobby 的資料從 Notion 搬到自己管的資料庫，管理員用網頁後台手動改資料，bot 直接讀寫同一個資料庫。
 
@@ -11,7 +11,7 @@
 - **資料庫**：Postgres，schema 由我們自己管。可以加表，例如「報名」表（人 × 季）。
 - **後台**：Filament（Laravel），只是接在資料庫上、可以替換的後台。
 - **schema 歸屬**：Laravel migration 管 schema（放在 repo），bot（TypeScript）只用 SQL 讀寫，不改 schema。
-- **放哪裡**：使用者既有的 Hetzner 主機（aarch64，機房應在德國）。bot 一起從 Pi 搬過去，dobby 用自己的 Postgres 容器，不共用 n8n 的。理由見第 4 節。
+- **放哪裡**：使用者既有的 Hetzner 主機（x86_64，機房應在德國）。bot 一起從 Pi 搬過去，dobby 用自己的 Postgres 容器，不共用 n8n 的。理由見第 4 節。
 - **開發方式**：在長期分支上開發，**切換前不進 `main`**，因為 `main` 一合併就會自動部署到 Pi。切換順序見第 5 節。
 
 ## 1. 要搬的量
@@ -100,9 +100,9 @@ Filament 加 Postgres 估計還要 200–300 MiB（推論）。要放 Pi，得�
 
 dobby 整套（bot、Filament、Postgres）估計約 300 MiB（推論）。Caddy 已經在處理 HTTPS，可以直接沿用。
 
-**bot 一起搬，回覆不會變慢（推論，spike 時用 `curl` 量 `api.line.me`）**：
+**bot 一起搬，回覆不會變慢（回覆那段已實測，其餘推論）**：
 
-- LINE 和德國之間的 webhook 與回覆，一來一回多約 0.4–0.5 秒。
+- 2026-12-31 實測，打一次 LINE API 從台灣約 0.08 秒變成約 0.33 秒，多約 0.25 秒（數字見 [`admin-spike/README.md`](../../admin-spike/README.md)）。LINE 送 webhook 到德國那段沒量，推論是同一個量級，一來一回合計多約 0.5 秒。
 - 但每次查資料從打 Notion API（每次 0.3–0.5 秒，一個指令常要好幾次）變成本機查詢，省下的時間比多出來的多。
 - 只有不查資料的回覆（例如關鍵字自動回覆）會慢約半秒。
 - bot 留在 Pi、資料庫放德國是最慢的組合，每次查詢都要跨海。
@@ -141,10 +141,12 @@ dobby 整套（bot、Filament、Postgres）估計約 300 MiB（推論）。Caddy
 
 ## 7. Spike（半天到一天）
 
-1. 在長期分支上，於 Hetzner（或先在 Mac 上，同樣是 arm64）起 Postgres 和 Filament。
-2. 用 Laravel migration 建「活動」和「報名」兩張表，放一點假資料或匯出的資料（匯出前先問使用者）。
-3. 做活動清單和含預填值的新增表單，請一位管理員用手機實際新增、修改一筆。
-4. 用 `docker stats` 量記憶體，用 `curl` 量 Hetzner 到 `api.line.me` 的延遲。
-5. 從 TypeScript 用 SQL 讀寫同一張表，確認 transaction 能不能取代 `withMutex`。
+**結果：通過（2026-12-31），第 3 項的管理員真手機操作待做。** 數字和截圖見 [`admin-spike/README.md`](../../admin-spike/README.md)。
+
+1. 在長期分支上，於 Hetzner（或先在 Mac 上）起 Postgres 和 Filament。**通過**：Mac arm64 和 Hetzner x86_64 都用同一份 compose 起來。
+2. 用 Laravel migration 建「活動」和「報名」兩張表，放一點假資料或匯出的資料（匯出前先問使用者）。**通過**：只用假資料。
+3. 做活動清單和含預填值的新增表單，請一位管理員用手機實際新增、修改一筆。**清單、預填表單、新增與修改通過**（Chrome 模擬手機 viewport）；**管理員真手機操作待做**，使用者自己來。
+4. 用 `docker stats` 量記憶體，用 `curl` 量 Hetzner 到 `api.line.me` 的延遲。**通過**：Hetzner 上閒置 106 MiB、壓測峰值 125 MiB，主機 available 約 1.9 GiB；打一次 LINE API 約 0.33 秒，比台灣多約 0.25 秒。
+5. 從 TypeScript 用 SQL 讀寫同一張表，確認 transaction 能不能取代 `withMutex`。**通過**：`SELECT … FOR UPDATE` 鎖活動列，30 人同時報名 20 輪都沒有超賣。
 
 任何一項不過，就回頭重新評估放置位置或後台。
