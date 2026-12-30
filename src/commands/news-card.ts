@@ -1,15 +1,15 @@
 import type { messagingApi } from '@line/bot-sdk';
 import { FLEX_ICONS } from '../config/flex-assets.js';
-import type { TextSection } from '../services/notion/blocks-to-text.js';
+import type { TextSection } from '../services/markdown.js';
 import { CARD_BG, CARD_TEXT, CARD_SUB, CARD_DIVIDER, badgeBox, messageButton, photoHero } from './flex-card-parts.js';
 
 /**
- * 公告卡（`@Dobby 公告`）：照片標題區（季度＋徽章＋「本季公告」＋人數／次數）＋依 Notion
+ * 公告卡（`@Dobby 公告`）：照片標題區（季度＋徽章＋「本季公告」＋人數／次數）＋依
  * NEWS_TEMPLATE 的標題切出來的段落（`blocksToSections`）＋底部兩顆按鈕。
  * 純 JSON 組裝，方便單元測試。設計取捨見 ADR 0015。
  *
- * 每段的標題是灰色小字、內文是 Notion 文字原樣（換行保留、自動折行），段落之間畫細線。
- * 版面只認「標題」「分隔線」，內容全部照管理員在 Notion 打的字，不由程式決定。
+ * 每段的標題是灰色小字、內文是公告文字原樣（換行保留、自動折行），段落之間畫細線。
+ * 版面只認「標題」「分隔線」，內容全部照管理員打的字，不由程式決定。
  *
  * Flex 的 text 不能是空字串（LINE 會整則退回）：只有空白的標題／內文不畫，兩者都空的段落整段略過。
  * 公告很長時 bubble 可能超過 30KB，呼叫端要用 `fitsBubbleSizeLimit()` 檢查，超過就改送純文字。

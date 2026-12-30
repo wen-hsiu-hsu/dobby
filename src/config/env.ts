@@ -9,7 +9,6 @@ const envSchema = z.object({
   NOTION_DB_CALENDAR: z.string().min(1),
   NOTION_DB_PEOPLE: z.string().min(1),
   NOTION_DB_SEASON: z.string().min(1),
-  NOTION_DB_ANNOUNCEMENT: z.string().min(1),
   DATABASE_URL: z.string().min(1),
   LOGS_ACCESS_TOKEN: z.string().min(1),
   PORT: z.coerce.number().int().positive().default(3000),

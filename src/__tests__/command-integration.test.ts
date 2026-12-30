@@ -1,9 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createTestBot } from '../test-utils/index.js';
+import { seedAnnouncements, useTestDatabase } from '../test-utils/database.js';
 
 vi.mock('../services/notion/notion-fetch.js');
 vi.mock('../config/line.js');
 vi.mock('../services/mutex.js');
+
+useTestDatabase();
 
 describe('Command routing integration', () => {
   afterEach(() => {
@@ -60,7 +63,8 @@ describe('Command routing integration', () => {
     expect(text).toContain('代他人報名');
   });
 
-  it('@Dobby → replies with introduce text from announcement fixture', async () => {
+  it('@Dobby → replies with the INTRODUCE announcement', async () => {
+    await seedAnnouncements({ INTRODUCE: '歡迎加入！{USER} 有任何問題請聯絡 {MANAGER}。' });
     const bot = createTestBot();
     const messages = await bot.run('@Dobby', { userId: 'user-alice' });
 
@@ -71,7 +75,7 @@ describe('Command routing integration', () => {
   });
 
   it('@Dobby → replies with error when no INTRODUCE announcement', async () => {
-    const bot = createTestBot({ announcement: { results: [] } });
+    const bot = createTestBot();
     const messages = await bot.run('@Dobby', { userId: 'user-alice' });
 
     expect(messages.length).toBeGreaterThan(0);

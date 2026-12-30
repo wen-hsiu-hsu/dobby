@@ -20,20 +20,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
+      # bot 的資料庫測試（src/test-utils/global-setup.ts）和匯入腳本的端到端測試用
       postgres:
-        # bot 測試用的資料庫（src/test-utils/global-setup.ts），版本同 docker-compose.dev.yml 的 db
         image: postgres:17.12-alpine
         env:
+          POSTGRES_DB: dobby
           POSTGRES_USER: dobby
           POSTGRES_PASSWORD: dobby
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U dobby"
+          --health-cmd "pg_isready -h 127.0.0.1 -U dobby -d dobby"
           --health-interval 2s
           --health-retries 30
-    env:
-      TEST_DATABASE_URL: postgres://dobby:dobby@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -50,6 +49,8 @@ jobs:
       # 失敗先整套重跑一次，兩次都失敗才算失敗。修好後拿掉 `|| npm run test:brief`。
       - name: 測試
         run: npm run test:brief || npm run test:brief
+        env:
+          TEST_DATABASE_URL: postgres://dobby:dobby@127.0.0.1:5432/dobby
       - name: 建置
         run: npm run build
 

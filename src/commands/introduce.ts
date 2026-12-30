@@ -1,7 +1,7 @@
 import type { messagingApi } from '@line/bot-sdk';
-import * as announcementRepo from '../services/notion/announcement-repository.js';
+import * as announcementRepo from '../services/db/announcement-repository.js';
 import { findAdmin } from '../services/notion/users-repository.js';
-import { blocksToText } from '../services/notion/blocks-to-text.js';
+import { blocksToText } from '../services/markdown.js';
 import { replyMessage } from '../services/line/reply-service.js';
 import { logger } from '../utils/logger.js';
 
@@ -10,17 +10,16 @@ export async function handleIntroduce(
   actorUserId: string,
 ): Promise<void> {
   try {
-    const [announcement, admin] = await Promise.all([
-      announcementRepo.findByName('INTRODUCE'),
+    const [blocks, admin] = await Promise.all([
+      announcementRepo.findByKey('INTRODUCE'),
       findAdmin(),
     ]);
 
-    if (!announcement) {
+    if (!blocks) {
       await replyMessage(replyToken, [{ type: 'text', text: '找不到自我介紹內容' }]);
       return;
     }
 
-    const blocks = await announcementRepo.getBlocks(announcement.pageId);
     const text = blocksToText(blocks);
     if (!text) {
       await replyMessage(replyToken, [{ type: 'text', text: '自我介紹內容為空' }]);

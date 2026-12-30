@@ -1,11 +1,10 @@
 import type { messagingApi } from '@line/bot-sdk';
-import * as announcementRepo from '../services/notion/announcement-repository.js';
+import * as announcementRepo from '../services/db/announcement-repository.js';
 import * as seasonRepo from '../services/notion/season-repository.js';
 import * as peopleRepo from '../services/notion/people-repository.js';
 import * as calendarRepo from '../services/notion/calendar-repository.js';
-import { blocksToText, blocksToSections } from '../services/notion/blocks-to-text.js';
-import type { NestedBlock, TextSection } from '../services/notion/blocks-to-text.js';
-import { PAYMENT_PAGE_NAME, paymentPageToText } from '../services/notion/payment-methods.js';
+import { blocksToText, blocksToSections } from '../services/markdown.js';
+import type { MarkdownBlock, TextSection } from '../services/markdown.js';
 import { replyMessage } from '../services/line/reply-service.js';
 import {
   formatSeasonTitle,
@@ -19,6 +18,7 @@ import { logger } from '../utils/logger.js';
 import { truncateAltText } from './flex-card-parts.js';
 import { fitsBubbleSizeLimit } from './name-list-card.js';
 import { buildNewsBubble } from './news-card.js';
+import { loadPayment, paymentToText, type Payment } from './payment.js';
 
 const STATIC_PLACEHOLDERS: Record<string, () => string> = {
   '{{NEXT_SATURDAY}}': () => getNextSaturdayDateText(),
@@ -33,7 +33,7 @@ function applyStaticPlaceholders(text: string): string {
   return result;
 }
 
-// Live Notion data variables, e.g. {SEASON}, {TOTAL_PEOPLE} (season data) and {PAYMENT_V2} (payment page).
+// Live data variables, e.g. {SEASON}, {TOTAL_PEOPLE} (season data) and {PAYMENT_V2} (payment methods).
 function buildSeasonPlaceholders(
   season: SeasonRecord,
   people: PersonRecord[],
@@ -62,42 +62,36 @@ function buildSeasonPlaceholders(
   };
 }
 
-/** PAYMENT_V2 頁面的區塊；讀不到時是一句給讀者看的提示。 */
-export type PaymentPage = { blocks: NestedBlock[] } | { notice: string };
+/** 付款資料；讀不到時是一句給讀者看的提示。 */
+export type PaymentResult = Payment | { notice: string };
 
-// {PAYMENT_V2}：跟 `@Dobby 付款` 同一份資料（「所有公告」的 PAYMENT_V2 頁面），一種付款方式一行。
+// {PAYMENT_V2}：跟 `@Dobby 付款` 同一份資料，一種付款方式一行。
 // 讀不到或是空的時給一句提示，不代入空字串——空的話公告卡的「付款方式」段只剩小標（或整段被略過），
 // 讀的人看不出付款資訊沒讀到；提示會指引改用 @Dobby 付款。
-// 付款是公告的次要段落：這幾次 Notion 呼叫失敗（例如 429 重試用完）時只降級這一段，不讓整則公告回「系統錯誤」。
-// `@Dobby season` 讀一次頁面，純文字（{NEW_SEASON_NEWS}）和卡片的付款區塊共用，所以讀取和轉文字分開。
-export async function loadPaymentPage(): Promise<PaymentPage> {
+// 付款是公告的次要段落：讀取失敗時只降級這一段，不讓整則公告回「系統錯誤」。
+// `@Dobby season` 讀一次，純文字（{NEW_SEASON_NEWS}）和卡片的付款區塊共用，所以讀取和轉文字分開。
+export async function tryLoadPayment(): Promise<PaymentResult> {
   try {
-    const page = await announcementRepo.findByName(PAYMENT_PAGE_NAME);
-    if (!page) return { notice: '（找不到付款資訊）' };
-    return { blocks: await announcementRepo.getBlocks(page.pageId) };
+    return await loadPayment();
   } catch (err) {
-    logger.warn({ err }, 'Failed to load PAYMENT_V2, using a notice instead');
+    logger.warn({ err }, 'Failed to load the payment data, using a notice instead');
     return { notice: '（付款資訊讀取失敗，請用 @Dobby 付款查詢）' };
   }
 }
 
-export function paymentPageText(page: PaymentPage): string {
-  if ('notice' in page) return page.notice;
-  return paymentPageToText(page.blocks) || '（付款資訊為空）';
-}
-
-export async function loadPaymentText(): Promise<string> {
-  return paymentPageText(await loadPaymentPage());
+export function paymentResultText(payment: PaymentResult): string {
+  if ('notice' in payment) return payment.notice;
+  return paymentToText(payment) || '（付款資訊為空）';
 }
 
 function applySeasonPlaceholders(text: string, placeholders: Record<string, string>): string {
   return text.replace(/\{([A-Z0-9_]+)\}/g, (match, key: string) => placeholders[key] ?? match);
 }
 
-export const NEWS_TEMPLATE_PAGE_NAME = 'NEWS_TEMPLATE';
+export const NEWS_TEMPLATE_KEY = 'NEWS_TEMPLATE';
 
 export interface NewsContent {
-  /** 整頁轉成的純文字：當 altText、卡片太大時的 fallback，也是 `@Dobby season` 的 {NEW_SEASON_NEWS}。 */
+  /** 整篇轉成的純文字：當 altText、卡片太大時的 fallback，也是 `@Dobby season` 的 {NEW_SEASON_NEWS}。 */
   text: string;
   /** 依標題切好的段落，給公告卡用。 */
   sections: TextSection[];
@@ -108,7 +102,7 @@ export interface NewsContent {
  * 所以這裡不自己決定季度。
  */
 export function renderNews(
-  blocks: NestedBlock[],
+  blocks: MarkdownBlock[],
   season: SeasonRecord,
   people: PersonRecord[],
   playDates: CalendarEvent[],
@@ -161,8 +155,8 @@ export function splitIntoTextMessages(text: string): messagingApi.TextMessage[] 
 
 export async function handleNews(replyToken: string): Promise<void> {
   try {
-    const announcement = await announcementRepo.findByName(NEWS_TEMPLATE_PAGE_NAME);
-    if (!announcement) {
+    const blocks = await announcementRepo.findByKey(NEWS_TEMPLATE_KEY);
+    if (!blocks) {
       await replyMessage(replyToken, [{ type: 'text', text: '找不到公告內容' }]);
       return;
     }
@@ -174,15 +168,14 @@ export async function handleNews(replyToken: string): Promise<void> {
       return;
     }
 
-    const [blocks, people, playDates, paymentText] = await Promise.all([
-      announcementRepo.getBlocks(announcement.pageId),
+    const [people, playDates, payment] = await Promise.all([
       peopleRepo.findMembersOfSeasons([season]),
       calendarRepo.findPlayDatesOfSeason(season),
-      loadPaymentText(),
+      tryLoadPayment(),
     ]);
 
     // text 當 altText（通知、/logs 看到的），卡片太大時也改送這段
-    const { text, sections } = renderNews(blocks, season, people, playDates, paymentText);
+    const { text, sections } = renderNews(blocks, season, people, playDates, paymentResultText(payment));
     // 只有空白段落、分隔線，或變數全部代入成空字串時，text 不一定是空的，但卡片上一段都畫不出來
     if (!text.trim() || !sections.some((s) => s.heading.trim() || s.body.trim())) {
       await replyMessage(replyToken, [{ type: 'text', text: '公告內容為空' }]);

@@ -2,8 +2,8 @@ import type { messagingApi } from '@line/bot-sdk';
 import { FLEX_ICONS } from '../config/flex-assets.js';
 import { CARD_BG, CARD_TEXT, CARD_SUB, CARD_DIVIDER, CARD_LIME, badgeBox, photoHero } from './flex-card-parts.js';
 import { sectionBox } from './news-card.js';
-import { paymentMethodRow } from './payment-card.js';
-import { paymentMethodsToText, type PaymentMethod } from '../services/notion/payment-methods.js';
+import { paymentMethodRow, paymentMethodsToText } from './payment-card.js';
+import type { PaymentMethod } from '../services/db/payment-method-repository.js';
 
 /**
  * 季公告卡（`@Dobby season`）：NEW_SEASON 模板用 `————————` 切出來的每一段（`{NEW_SEASON_NEWS}` 那段除外）
@@ -48,7 +48,7 @@ export type SeasonCardItem =
   | { kind: 'section'; heading: string; body: string; fromTable?: boolean }
   | { kind: 'stats'; tiles: StatTile[] }
   | { kind: 'highlights'; rows: HighlightRow[] }
-  // methods 至少一種；extraText 是付款頁表格以外的文字（跟付款卡一樣放在列表下方）
+  // methods 至少一種；extraText 是付款的補充說明（跟付款卡一樣放在列表下方）
   | { kind: 'payment'; methods: PaymentMethod[]; extraText: string };
 
 export const PAYMENT_HEADING = '付款方式';

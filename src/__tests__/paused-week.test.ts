@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createTestBot, replyText } from '../test-utils/index.js';
+import { seedAnnouncements, useTestDatabase } from '../test-utils/database.js';
 import { lineClient } from '../config/line.js';
 import { env } from '../config/env.js';
 import { sendWeeklyPush } from '../schedulers/weekly-push.js';
@@ -10,6 +11,8 @@ import calendarFixture from '../test-utils/fixtures/calendar.json' with { type: 
 vi.mock('../services/notion/notion-fetch.js');
 vi.mock('../config/line.js');
 vi.mock('../services/mutex.js');
+
+useTestDatabase();
 
 // 行事曆 類型=打球暫停 的那週，所有讀行事曆的地方都當成不打球。
 
@@ -134,20 +137,12 @@ const playDatesCalendar = {
     calendarPage('cal-3', '2027-02-13T20:00:00.000+08:00'),
   ],
 };
-const announcement = {
-  results: [{ id: 'announce-dates', object: 'page', properties: { Name: { type: 'title', title: [{ plain_text: 'X', type: 'text' }] } } }],
-};
-function paragraph(text: string) {
-  return { type: 'paragraph', paragraph: { rich_text: [{ plain_text: text, type: 'text' }] } };
-}
-
 describe('公告的日期列表', () => {
   it('@Dobby 公告 的 {LIST_ALL_DATES} 不列暫停的日期', async () => {
+    await seedAnnouncements({ NEWS_TEMPLATE: '日期 {LIST_ALL_DATES}' });
     const bot = createTestBot({
       season: { results: [seasonWithPlayDates] },
       calendar: playDatesCalendar,
-      announcement,
-      blocks: { 'announce-dates': { results: [paragraph('日期 {LIST_ALL_DATES}')] } },
     } as any);
     const messages = await bot.run('@Dobby 公告', { userId: 'user-alice' });
 
@@ -159,13 +154,11 @@ describe('公告的日期列表', () => {
   });
 
   it('@Dobby season 的 {PLAY_DATES} 不列暫停的日期', async () => {
+    await seedAnnouncements({ NEWS_TEMPLATE: '日期 {LIST_ALL_DATES}', NEW_SEASON: '{NEW_SEASON_NEWS}\n---\n日期 {PLAY_DATES}' });
     const bot = createTestBot({
       ...adminUsers,
       season: { results: [seasonWithPlayDates] },
       calendar: playDatesCalendar,
-      announcement,
-      // NEW_SEASON 模板和 NEWS_TEMPLATE 都會讀到這頁（fixture 不看 filter）
-      blocks: { 'announce-dates': { results: [paragraph('{NEW_SEASON_NEWS}'), { type: 'divider', divider: {} }, paragraph('日期 {PLAY_DATES}')] } },
     } as any);
     const messages = await bot.run('@Dobby season 2027Q1', { userId: 'user-alice' });
 

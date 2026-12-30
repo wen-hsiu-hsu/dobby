@@ -1,7 +1,7 @@
 import type { messagingApi } from '@line/bot-sdk';
-import * as announcementRepo from './notion/announcement-repository.js';
+import * as announcementRepo from './db/announcement-repository.js';
 import { findAdmin } from './notion/users-repository.js';
-import { blocksToText } from './notion/blocks-to-text.js';
+import { blocksToText } from './markdown.js';
 import { logger } from '../utils/logger.js';
 
 function buildTextV2(
@@ -21,21 +21,20 @@ const FALLBACK_MEMBER_TEXT = (displayName: string) =>
 
 /**
  * Build welcome message when the bot joins a group.
- * Uses WELCOME_MESSAGE announcement from Notion if available,
+ * Uses the WELCOME_MESSAGE announcement if available,
  * replacing {MANAGER} with a mention of the admin user.
  */
 export async function buildJoinWelcome(): Promise<messagingApi.Message> {
   try {
-    const [announcement, admin] = await Promise.all([
-      announcementRepo.findByName('WELCOME_MESSAGE'),
+    const [blocks, admin] = await Promise.all([
+      announcementRepo.findByKey('WELCOME_MESSAGE'),
       findAdmin(),
     ]);
 
-    if (!announcement || !admin) {
+    if (!blocks || !admin) {
       return { type: 'text', text: FALLBACK_JOIN_TEXT };
     }
 
-    const blocks = await announcementRepo.getBlocks(announcement.pageId);
     const text = blocksToText(blocks);
     if (!text) return { type: 'text', text: FALLBACK_JOIN_TEXT };
 
@@ -50,7 +49,7 @@ export async function buildJoinWelcome(): Promise<messagingApi.Message> {
 
 /**
  * Build welcome message when a new member joins the group.
- * Uses WELCOME_MESSAGE announcement from Notion if available,
+ * Uses the WELCOME_MESSAGE announcement if available,
  * replacing {NEW_FRIEND} and {MANAGER} with mentions.
  */
 export async function buildMemberJoinedWelcome(
@@ -58,16 +57,15 @@ export async function buildMemberJoinedWelcome(
   displayName: string,
 ): Promise<messagingApi.Message> {
   try {
-    const [announcement, admin] = await Promise.all([
-      announcementRepo.findByName('WELCOME_MESSAGE'),
+    const [blocks, admin] = await Promise.all([
+      announcementRepo.findByKey('WELCOME_MESSAGE'),
       findAdmin(),
     ]);
 
-    if (!announcement || !admin) {
+    if (!blocks || !admin) {
       return { type: 'text', text: FALLBACK_MEMBER_TEXT(displayName) };
     }
 
-    const blocks = await announcementRepo.getBlocks(announcement.pageId);
     const text = blocksToText(blocks);
     if (!text) return { type: 'text', text: FALLBACK_MEMBER_TEXT(displayName) };
 

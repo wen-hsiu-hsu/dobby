@@ -18,12 +18,6 @@ interface NotionQueryResponse {
   next_cursor: string | null;
 }
 
-interface BlocksResponse {
-  results: unknown[];
-  has_more: boolean;
-  next_cursor: string | null;
-}
-
 export interface FixtureOverrides {
   /** Override the calendar DB query response */
   calendar?: Partial<NotionQueryResponse>;
@@ -33,24 +27,12 @@ export interface FixtureOverrides {
   people?: Partial<NotionQueryResponse>;
   /** Override the users DB query response */
   users?: Partial<NotionQueryResponse>;
-  /** Override the announcement DB query response */
-  announcement?: Partial<NotionQueryResponse>;
-  /** Override blocks response keyed by pageId */
-  blocks?: Record<string, Partial<BlocksResponse>>;
 }
 
 // ── Fixture loading ────────────────────────────────────────────────────────────
 
 function loadFixture(name: string): NotionQueryResponse {
   return require(`./fixtures/${name}.json`) as NotionQueryResponse;
-}
-
-function loadBlocksFixture(pageId: string): BlocksResponse | null {
-  try {
-    return require(`./fixtures/blocks/${pageId}.json`) as BlocksResponse;
-  } catch {
-    return null;
-  }
 }
 
 function mergeFixture(
@@ -68,7 +50,6 @@ const DB_ID_TO_FIXTURE: Record<string, string> = {
   'test-db-season': 'season',
   'test-db-people': 'people',
   'test-db-users': 'users',
-  'test-db-announcement': 'announcement',
 };
 
 function routePost(path: string, overrides: FixtureOverrides): unknown {
@@ -86,18 +67,6 @@ function routePost(path: string, overrides: FixtureOverrides): unknown {
 }
 
 function routeGet(path: string, overrides: FixtureOverrides): unknown {
-  // /blocks/<pageId>/children
-  const blocksMatch = path.match(/\/blocks\/([^/]+)\/children/);
-  if (blocksMatch) {
-    const pageId = blocksMatch[1]!;
-    const overrideBlocks = overrides.blocks?.[pageId];
-    const fixtureBlocks = loadBlocksFixture(pageId);
-    if (overrideBlocks) {
-      return { results: [], has_more: false, ...overrideBlocks };
-    }
-    return fixtureBlocks ?? { results: [], has_more: false, next_cursor: null };
-  }
-
   // /pages/<pageId> — look up in the users fixture (trackUser re-reads the sender's page
   // by ID), then people
   const pageMatch = path.match(/\/pages\/([^/]+)/);
@@ -163,7 +132,8 @@ export interface TestBot {
 }
 
 /**
- * Creates a test bot instance with Notion API mocked via fixtures.
+ * Creates a test bot instance with Notion API mocked via fixtures. Announcements and payment
+ * methods come from Postgres: call `useTestDatabase()` and seed them (test-utils/database.ts).
  *
  * **Requires these vi.mock calls at the top of the test file:**
  * ```ts
@@ -201,15 +171,10 @@ export function createTestBot(overrides: FixtureOverrides = {}): TestBot {
     return routeGet(path, overrides);
   });
 
-  // Configure paginated GET mock — only block children are routed (same
-  // fixtures, returned as a single page's results; fixtures never set has_more).
-  // Anything else throws: routeGet would answer e.g. the relation-pagination
-  // path with a people page, which would silently turn into an empty list.
+  // Relation pagination has no fixtures (they never set has_more). Throw rather than let the
+  // automock's undefined turn into an empty list.
   vi.mocked(notionFetch.notionGetAllResults).mockImplementation(async (path: string) => {
-    if (!/\/blocks\/[^/]+\/children/.test(path)) {
-      throw new Error(`createTestBot: notionGetAllResults has no fixture routing for ${path}`);
-    }
-    return (routeGet(path, overrides) as { results: unknown[] }).results;
+    throw new Error(`createTestBot: notionGetAllResults has no fixture routing for ${path}`);
   });
 
   // Configure Notion PATCH mock — no-op with spy

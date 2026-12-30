@@ -13,7 +13,6 @@ process.env['NOTION_DB_USERS'] = 'test-db-users';
 process.env['NOTION_DB_CALENDAR'] = 'test-db-calendar';
 process.env['NOTION_DB_PEOPLE'] = 'test-db-people';
 process.env['NOTION_DB_SEASON'] = 'test-db-season';
-process.env['NOTION_DB_ANNOUNCEMENT'] = 'test-db-announcement';
 process.env['LOGS_ACCESS_TOKEN'] = 'test-logs-token';
 process.env['PORT'] = '3000';
 // 每個測試檔一個名字；資料庫本身由 useTestDatabase() 建立，沒呼叫的檔案連不到任何資料庫

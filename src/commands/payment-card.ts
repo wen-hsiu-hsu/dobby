@@ -1,7 +1,7 @@
 import type { messagingApi } from '@line/bot-sdk';
 import { FLEX_ICONS, flexAssetUrl } from '../config/flex-assets.js';
 import { CARD_BG, CARD_TEXT, CARD_SUB, CARD_LIME, badgeBox, photoHero } from './flex-card-parts.js';
-import type { PaymentMethod } from '../services/notion/payment-methods.js';
+import type { PaymentMethod } from '../services/db/payment-method-repository.js';
 
 /**
  * 付款資訊卡（`@Dobby 付款`）：照片標題區（徽章＋「付款資訊」＋幾種付款方式）＋每種方式一格，
@@ -9,15 +9,24 @@ import type { PaymentMethod } from '../services/notion/payment-methods.js';
  * 純 JSON 組裝，方便單元測試。設計取捨見 ADR 0014。
  *
  * Flex 卡片不能長按複製文字，所以帳號一定要靠按鈕複製；clipboard action 要 LINE 14.0.0 以上。
- * `extraText` 是頁面上表格以外的內容（已轉成純文字），有的話放在列表下方，避免管理員
- * 在表格外補充的說明被吃掉。
+ * `extraText` 是管理員寫的補充說明（已轉成純文字），有的話放在列表下方。
  */
 
 const ROW_BG = '#1F1F1F';
 // LINE 規定 clipboard action 的 clipboardText 最多 1000 字，超過會整則退回。帳號格貼了長文時就不放按鈕。
 const CLIPBOARD_MAX = 1000;
-// Notion 的名稱格沒填（只填了帳號）時用這個，Flex 的 text 不能是空字串（LINE 會整則退回）。
+// 名稱沒填（只填了帳號）時用這個，Flex 的 text 不能是空字串（LINE 會整則退回）。
 const UNNAMED = '（未命名）';
+
+/** 一種付款方式一行，例如「永豐銀行 （807） 20201800934932 (請備註名字)」。卡片的 altText 用這段。 */
+export function paymentMethodsToText(methods: PaymentMethod[]): string {
+  return methods
+    .map((m) => {
+      const main = [m.name, m.account].filter(Boolean).join(' ');
+      return m.note ? `${main} (${m.note})` : main;
+    })
+    .join('\n');
+}
 
 /** 按下去把 `clipboardText` 複製到剪貼簿的小按鈕。Flex 的 button component 不能設粗體，所以用 box + text 畫。 */
 function copyButton(clipboardText: string): messagingApi.FlexBox {
