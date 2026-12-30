@@ -80,3 +80,41 @@ jobs:
       - name: rollback
         run: php artisan migrate:rollback --force
         working-directory: admin
+
+  # admin/ 的測試要真的 Postgres（migration 只有 Postgres 能跑）。
+  admin-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        # 跟 docker-compose.dev.yml 的 db 同一版
+        image: postgres:17.12-alpine
+        env:
+          POSTGRES_DB: dobby_test
+          POSTGRES_USER: dobby
+          POSTGRES_PASSWORD: dobby
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U dobby -d dobby_test"
+          --health-interval 2s
+          --health-retries 30
+    env:
+      DB_HOST: 127.0.0.1
+      DB_USERNAME: dobby
+      DB_PASSWORD: dobby
+    defaults:
+      run:
+        working-directory: admin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          # 跟 admin/Dockerfile 同一個版本
+          php-version: '8.3'
+          extensions: pdo_pgsql, intl, zip
+      - run: composer install --no-interaction --no-progress
+      - name: APP_KEY
+        run: cp .env.example .env && php artisan key:generate
+      - name: 後台測試
+        run: php artisan test
