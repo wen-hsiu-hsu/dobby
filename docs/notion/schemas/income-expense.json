@@ -1,0 +1,109 @@
+{
+  "id": "4573dc24-ef10-4241-971f-af4ed8a986d1",
+  "name": "收支明細",
+  "name_en": "Income Expense",
+  "purpose": "社團收支流水帳，管理員手動記帳。bot 不查這張表（.env 裡沒有它），但人員清單「結清」的公式鏈經過「付款｜人」「子項｜季租繳費」",
+  "properties": {
+    "付款 - 人 / 明細": {
+      "type": "formula",
+      "description": "有「付款｜人」就顯示它，否則顯示「付款｜明細」（formula），只給人看",
+      "config": {
+        "expression": "if (prop(\"付款｜人\"), prop(\"付款｜人\"), prop(\"付款｜明細\"))"
+      }
+    },
+    "付款｜人": {
+      "type": "relation",
+      "description": "付款人，關聯至「人員清單」（雙向，對應人員清單的「付款」）。人員清單「已繳季租」rollup 從這裡往回算，bot 的 owe 間接依賴它",
+      "config": {
+        "database_id": "252f388d-4ac7-49a4-82ae-a7f18044f701",
+        "type": "dual_property",
+        "synced_property_name": "付款"
+      }
+    },
+    "備註 (付款方式、付款人、時間)": {
+      "type": "rich_text",
+      "description": "手填備註",
+      "config": null
+    },
+    "付款｜明細": {
+      "type": "rich_text",
+      "description": "付款人不在人員清單時手填的文字",
+      "config": null
+    },
+    "項目": {
+      "type": "select",
+      "description": "收支類別（綠色收入、紅色支出）。季租繳費要選「季租繳費」並填「子項｜季租繳費」",
+      "config": {
+        "options": [
+          {
+            "name": "雜項",
+            "color": "green"
+          },
+          {
+            "name": "贊助",
+            "color": "green"
+          },
+          {
+            "name": "零打",
+            "color": "green"
+          },
+          {
+            "name": "季租繳費",
+            "color": "green"
+          },
+          {
+            "name": "設備/耗材",
+            "color": "red"
+          },
+          {
+            "name": "場地費",
+            "color": "red"
+          },
+          {
+            "name": "退款",
+            "color": "red"
+          }
+        ]
+      }
+    },
+    "時間": {
+      "type": "date",
+      "description": "收支日期。管理員的 Main list 視圖依此按月分組",
+      "config": null
+    },
+    "子項｜季租繳費": {
+      "type": "relation",
+      "description": "這筆季租繳費屬於哪一季，關聯至「季租承租紀錄」。單向（single_property），是整個 workspace 唯一的單向 relation。人員清單「已繳季租」rollup 的來源",
+      "config": {
+        "database_id": "7deede34-579d-4c77-b79b-20b9f4f000e7",
+        "type": "single_property"
+      }
+    },
+    "金額": {
+      "type": "formula",
+      "description": "收入 − 支出（formula），只給人看",
+      "config": {
+        "expression": "prop(\"收入\")-prop(\"支出\")"
+      }
+    },
+    "收入": {
+      "type": "number",
+      "description": "收入金額",
+      "config": {
+        "format": "number"
+      }
+    },
+    "支出": {
+      "type": "number",
+      "description": "支出金額",
+      "config": {
+        "format": "number"
+      }
+    },
+    "-": {
+      "type": "title",
+      "description": "title 欄，Notion 不能隱藏所以留空不用",
+      "config": null
+    }
+  }
+}

@@ -3,7 +3,6 @@
   "name": "季租承租紀錄",
   "name_en": "Season Rental Record",
   "purpose": "每季的場地承租合約資料，定義季租成員名單與費用",
-  "last_updated": "2026-01-18T14:54:25.072Z",
   "properties": {
     "季租時段": {
       "type": "title",
@@ -46,21 +45,21 @@
       "type": "formula",
       "description": "季租成員人數（formula 計算 報名人 relation 數量）",
       "config": {
-        "expression": "{{notion:block_property:G%40xy:00000000-0000-0000-0000-000000000000:2ca07b89-11ab-49f2-a287-247d6c6d73b7}}.length()"
+        "expression": "prop(\"報名人\").length()"
       }
     },
     "場租總金額": {
       "type": "formula",
       "description": "本季總場租費用（formula 計算）",
       "config": {
-        "expression": "{{notion:block_property:T%3BPJ:00000000-0000-0000-0000-000000000000:2ca07b89-11ab-49f2-a287-247d6c6d73b7}}*{{notion:block_property:%7CMRs:00000000-0000-0000-0000-000000000000:2ca07b89-11ab-49f2-a287-247d6c6d73b7}}*{{notion:block_property:~%3B%60G:00000000-0000-0000-0000-000000000000:2ca07b89-11ab-49f2-a287-247d6c6d73b7}}*2"
+        "expression": "prop(\"場地數\")*prop(\"租借次數 (2hrs)\")*prop(\"每場/小時 定價\")*2"
       }
     },
     "每人平均場租": {
       "type": "formula",
       "description": "每位季租成員應繳的場租（formula 計算，若有特殊狀況則使用手動覆寫欄位）。程式已不讀（2026-10-01 起改讀「每人實際收費」）",
       "config": {
-        "expression": "{{notion:block_property:UI~W:00000000-0000-0000-0000-000000000000:2ca07b89-11ab-49f2-a287-247d6c6d73b7}}.empty().if({{notion:block_property:%5By%60%3B:00000000-0000-0000-0000-000000000000:2ca07b89-11ab-49f2-a287-247d6c6d73b7}}/{{notion:block_property:ndOW:00000000-0000-0000-0000-000000000000:2ca07b89-11ab-49f2-a287-247d6c6d73b7}},{{notion:block_property:UI~W:00000000-0000-0000-0000-000000000000:2ca07b89-11ab-49f2-a287-247d6c6d73b7}})"
+        "expression": "prop(\"每人平均場租（特殊狀況）\").empty().if(prop(\"場租總金額\")/prop(\"報名人數\"),prop(\"每人平均場租（特殊狀況）\"))"
       }
     },
     "每人平均場租（特殊狀況）": {

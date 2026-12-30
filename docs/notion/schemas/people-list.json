@@ -3,7 +3,6 @@
   "name": "人員清單",
   "name_en": "People List",
   "purpose": "所有球員的名冊，是整個系統的人員資料中心",
-  "last_updated": "2026-01-18T14:54:24.757Z",
   "properties": {
     "Name": {
       "type": "title",
@@ -32,14 +31,14 @@
       "type": "formula",
       "description": "Boolean。true 表示該球員所有費用均已繳清（未繳季租清單為空）。@Dobby owe 指令用此欄位篩選欠費名單",
       "config": {
-        "expression": "if (length( {{notion:block_property:EYBc:00000000-0000-0000-0000-000000000000:2ca07b89-11ab-49f2-a287-247d6c6d73b7}} ) == 0, true, false)"
+        "expression": "if (length( prop(\"未繳季租\") ) == 0, true, false)"
       }
     },
     "未繳季租": {
       "type": "formula",
       "description": "尚未繳費的季度清單（formula 計算）",
       "config": {
-        "expression": "filter(map({{notion:block_property:BJ%3Fu:00000000-0000-0000-0000-000000000000:2ca07b89-11ab-49f2-a287-247d6c6d73b7}}, if (includes({{notion:block_property:%5CkQb:00000000-0000-0000-0000-000000000000:2ca07b89-11ab-49f2-a287-247d6c6d73b7}}, current), \"\", current)), current)"
+        "expression": "filter(map(prop(\"報名季度\"), if (includes(prop(\"已繳季租\"), current), \"\", current)), current)"
       }
     },
     "已繳季租": {

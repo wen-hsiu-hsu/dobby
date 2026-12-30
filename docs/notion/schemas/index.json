@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-01-18T14:54:26.664Z",
   "docs_reference": "docs/notion/databases.md",
+  "generated_by": "node scripts/dump-notion-schema.mjs",
   "databases": {
     "USERS": {
       "id": "2e44dbf2-e21c-80d1-af81-c3b61579b3bb",
@@ -42,10 +42,19 @@
       "id": "2e24dbf2-e21c-80b7-83f6-ef99c1dd9425",
       "name": "所有公告",
       "name_en": "All Announcements",
-      "purpose": "儲存各種公告模板與訊息模板",
+      "purpose": "儲存各種公告模板與訊息模板，bot 指令讀取此資料庫的 page content 回覆",
       "env_var": "NOTION_DB_ANNOUNCEMENT",
       "filename": "all-announcements.json",
       "path": "docs/notion/schemas/all-announcements.json"
+    },
+    "Income Expense": {
+      "id": "4573dc24-ef10-4241-971f-af4ed8a986d1",
+      "name": "收支明細",
+      "name_en": "Income Expense",
+      "purpose": "社團收支流水帳，管理員手動記帳。bot 不查這張表（.env 裡沒有它），但人員清單「結清」的公式鏈經過「付款｜人」「子項｜季租繳費」",
+      "env_var": null,
+      "filename": "income-expense.json",
+      "path": "docs/notion/schemas/income-expense.json"
     }
   }
 }
