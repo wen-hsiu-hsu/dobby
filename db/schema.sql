@@ -105,9 +105,29 @@ ALTER SEQUENCE public.guests_id_seq OWNED BY public.guests.id;
 --
 
 CREATE TABLE public.leaves (
+    id bigint NOT NULL,
     activity_id bigint NOT NULL,
     member_id bigint NOT NULL
 );
+
+
+--
+-- Name: leaves_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.leaves_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: leaves_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.leaves_id_seq OWNED BY public.leaves.id;
 
 
 --
@@ -215,9 +235,29 @@ ALTER SEQUENCE public.payment_methods_id_seq OWNED BY public.payment_methods.id;
 --
 
 CREATE TABLE public.season_members (
+    id bigint NOT NULL,
     season_id bigint NOT NULL,
     member_id bigint NOT NULL
 );
+
+
+--
+-- Name: season_members_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.season_members_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: season_members_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.season_members_id_seq OWNED BY public.season_members.id;
 
 
 --
@@ -346,6 +386,13 @@ ALTER TABLE ONLY public.guests ALTER COLUMN id SET DEFAULT nextval('public.guest
 
 
 --
+-- Name: leaves id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.leaves ALTER COLUMN id SET DEFAULT nextval('public.leaves_id_seq'::regclass);
+
+
+--
 -- Name: members id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -364,6 +411,13 @@ ALTER TABLE ONLY public.migrations ALTER COLUMN id SET DEFAULT nextval('public.m
 --
 
 ALTER TABLE ONLY public.payment_methods ALTER COLUMN id SET DEFAULT nextval('public.payment_methods_id_seq'::regclass);
+
+
+--
+-- Name: season_members id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.season_members ALTER COLUMN id SET DEFAULT nextval('public.season_members_id_seq'::regclass);
 
 
 --
@@ -428,11 +482,19 @@ ALTER TABLE ONLY public.guests
 
 
 --
+-- Name: leaves leaves_activity_id_member_id_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.leaves
+    ADD CONSTRAINT leaves_activity_id_member_id_unique UNIQUE (activity_id, member_id);
+
+
+--
 -- Name: leaves leaves_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.leaves
-    ADD CONSTRAINT leaves_pkey PRIMARY KEY (activity_id, member_id);
+    ADD CONSTRAINT leaves_pkey PRIMARY KEY (id);
 
 
 --
@@ -480,7 +542,15 @@ ALTER TABLE ONLY public.payment_methods
 --
 
 ALTER TABLE ONLY public.season_members
-    ADD CONSTRAINT season_members_pkey PRIMARY KEY (season_id, member_id);
+    ADD CONSTRAINT season_members_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: season_members season_members_season_id_member_id_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.season_members
+    ADD CONSTRAINT season_members_season_id_member_id_unique UNIQUE (season_id, member_id);
 
 
 --
