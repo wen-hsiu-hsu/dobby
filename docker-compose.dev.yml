@@ -12,6 +12,11 @@ services:
       target: dev
     env_file:
       - .env
+    environment:
+      DATABASE_URL: postgres://dobby:dobby@db:5432/dobby
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "3000:3000"
     volumes:

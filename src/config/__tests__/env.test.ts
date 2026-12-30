@@ -11,6 +11,7 @@ const required = {
   NOTION_DB_SEASON: 'season',
   NOTION_DB_ANNOUNCEMENT: 'announcement',
   LOGS_ACCESS_TOKEN: 'logs',
+  DATABASE_URL: 'postgres://localhost/dobby',
 };
 
 const cfCredentials = { CF_ACCOUNT_ID: 'account', CF_AI_API_TOKEN: 'cf-token' };
