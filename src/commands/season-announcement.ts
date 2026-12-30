@@ -24,7 +24,7 @@ import type { SeasonCardItem, SeasonCardParams } from './season-card.js';
 
 // 三則公告之間的分隔線（NEW_SEASON 模板專用），bot 依此切成多則 LINE 訊息回覆。
 // 跟區塊內部用來斷行的單一 "—"（公告裡的 `---`）不同，不要搞混。
-// 只認「整個段落就是這 8 個字」的段落：要拿區塊切段才能保留標題給卡片用。
+// 只認「整行就是這 8 個字」：要拿區塊切段才能保留標題給卡片用。
 const BLOCK_DIVIDER = '————————';
 
 // 含這個變數的那一段回純文字（給管理員貼到 LINE 記事本），其他段都畫成卡片。
@@ -57,8 +57,8 @@ function applyPlaceholders(text: string, values: Record<string, string>): string
   return text.replace(/\{([A-Z0-9_]+)\}/g, (match, key: string) => values[key] ?? match);
 }
 
-// 卡片裡整個段落只有 {PAYMENT_V2} 時，畫成跟付款卡一樣的付款列（帳號有複製按鈕）；
-// 夾在其他文字裡的 {PAYMENT_V2} 照一般變數代入成純文字。
+// 卡片裡整行只有 {PAYMENT_V2} 時，畫成跟付款卡一樣的付款列（帳號有複製按鈕）；
+// 跟其他文字同一行的 {PAYMENT_V2} 照一般變數代入成純文字。
 const PAYMENT_PLACEHOLDER = '{PAYMENT_V2}';
 
 function isPaymentBlock(block: MarkdownBlock): boolean {
@@ -80,9 +80,9 @@ function isDividerBlock(block: MarkdownBlock): boolean {
   if (block.kind !== 'text') return false;
   const text = block.text.trim();
   if (text === BLOCK_DIVIDER) return true;
-  // 分隔線跟其他字擠在同一段或多打了 —，不會切段，卡片會少一張或整份變成純文字，
+  // 分隔線跟其他字擠在同一行或多打了 —，不會切段，卡片會少一張或整份變成純文字，
   // 管理員只會看到「卡片怎麼不見了」，所以留一筆 log 方便從 /logs 找原因
-  if (text.includes(BLOCK_DIVIDER)) logger.warn({ text }, 'NEW_SEASON paragraph contains the divider but is not a divider on its own; not splitting here');
+  if (text.includes(BLOCK_DIVIDER)) logger.warn({ text }, 'NEW_SEASON line contains the divider but is not a divider on its own; not splitting here');
   return false;
 }
 
