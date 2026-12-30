@@ -1,6 +1,6 @@
 # Notion 資料庫說明
 
-Dobby 讀寫 5 個 Notion 資料庫（`.env` 的 `NOTION_DB_*`）。第 6 個「收支明細」bot 不查，但 `owe` 用的 `結清` 公式經過它。欄位型別、公式原文、relation 配對見 `schemas/` 的 JSON（產生方式見文末「更新 Schema」）。
+Dobby 讀寫 4 個 Notion 資料庫（`.env` 的 `NOTION_DB_*`）。「所有公告」bot 已不讀，只是匯入來源（見下方）。「收支明細」bot 不查，但 `owe` 用的 `結清` 公式經過它。欄位型別、公式原文、relation 配對見 `schemas/` 的 JSON（產生方式見文末「更新 Schema」）。
 
 頁面怎麼擺、管理員在哪些視圖看哪些欄位，見文末「頁面樹與視圖」。換掉 Notion 的評估見 [migration-evaluation.md](migration-evaluation.md)。
 
@@ -152,7 +152,7 @@ bot 已不讀這個資料庫：公告內文和付款方式在 Postgres，格式�
 
 ## 頁面樹與視圖
 
-2026-12-27 清查的結果，只記結構，不記資料列內容。bot 只認 `.env` 裡 5 個 database 的 id，**不依賴頁面結構**：管理員搬頁面、改版面、增刪視圖都不影響 bot，改 bot 讀寫的欄位名稱或型別才會出事。
+2026-12-27 清查的結果，只記結構，不記資料列內容。bot 只認 `.env` 裡 `NOTION_DB_*` 的 database id，**不依賴頁面結構**：管理員搬頁面、改版面、增刪視圖都不影響 bot，改 bot 讀寫的欄位名稱或型別才會出事。
 
 ```
 🏸 羽球資訊板（wiki database，workspace 最上層；2 列空白頁是頁面模板，不要刪）
