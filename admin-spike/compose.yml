@@ -1,0 +1,19 @@
+name: dobby-spike
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: dobby
+      POSTGRES_USER: dobby
+      POSTGRES_PASSWORD: dobby
+      TZ: Asia/Taipei
+    ports: ["5433:5432"]
+  admin:
+    build: .
+    depends_on: [db]
+    environment:
+      SERVER_NAME: ":80"
+      TZ: Asia/Taipei
+    volumes: ["./app:/app"]
+    ports: ["8088:80"]
+    command: frankenphp php-server --root /app/public --listen :80
