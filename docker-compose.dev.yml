@@ -33,5 +33,43 @@ services:
     ports:
       - "4040:4040" # ngrok inspector: http://localhost:4040
 
+  # 遷移用的資料庫與後台（docs/development.md「資料庫與後台」）。埠只綁本機；
+  # 多份工作目錄同時跑時用 `-p <名稱>` 分開容器和 volume，再用 DB_PORT／ADMIN_PORT 換埠。
+  db:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_DB: dobby
+      POSTGRES_USER: dobby
+      POSTGRES_PASSWORD: dobby
+      TZ: Asia/Taipei
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # -h 127.0.0.1：第一次啟動時的初始化 server 只開 unix socket，不能算就緒
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "dobby", "-d", "dobby"]
+      interval: 2s
+      retries: 30
+
+  admin:
+    build: ./admin
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: dobby
+      DB_USERNAME: dobby
+      DB_PASSWORD: dobby
+      TZ: Asia/Taipei
+    ports:
+      # ADMIN_BIND=0.0.0.0 讓同一個區網的手機連得到
+      - "${ADMIN_BIND:-127.0.0.1}:${ADMIN_PORT:-8088}:80"
+    volumes:
+      - ./admin:/app
+
 volumes:
   data:
+  pgdata:
