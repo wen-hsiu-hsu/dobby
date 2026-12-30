@@ -52,5 +52,6 @@ npx tsx admin-spike/bot-tx-spike.ts   # from repo root
 - 兩邊 TCP 都只要十幾 ms，表示連到的是附近的 CDN 節點（Hetzner 連到 `23.222.82.121`）。差距出在節點之後：重用連線時 Hetzner 每次多約 255 ms，推論是節點把請求轉回亞洲的 LINE 主機。
 - bot 每個指令打一次 reply，多出來的就是這約 0.25 秒。LINE 送 webhook 到德國的那一段沒量（要真的收 webhook），推論也是同一個量級。
 
-## 沒做的
-- 請管理員用真的手機實際操作（Mac 上只用 Chrome 模擬手機 viewport）。使用者自己做，Mac 上用 `ADMIN_BIND=0.0.0.0` 起後台給手機連。
+## 真手機
+
+2026-12-31 使用者用自己的手機連 Mac 上的後台（`ADMIN_BIND=0.0.0.0`），新增、修改活動都沒問題。樣式和操作流程留到正式版再調。

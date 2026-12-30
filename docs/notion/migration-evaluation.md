@@ -1,6 +1,6 @@
 # 換掉 Notion 的評估
 
-> **狀態：方向已定（2026-12-30），spike 通過（12-31，管理員真手機操作待做），還沒實裝。** 2026-12-27 清查、12-30 跟使用者逐題定案。決策紀錄見 [ADR 0026](../adr/0026-postgres-filament-on-hetzner.md)，這份不改成決策紀錄。12-27 版傾向 Grist／NocoDB，已推翻，舊內容見 git 歷史。
+> **狀態：方向已定（2026-12-30），spike 通過（12-31），還沒實裝。** 2026-12-27 清查、12-30 跟使用者逐題定案。決策紀錄見 [ADR 0026](../adr/0026-postgres-filament-on-hetzner.md)，這份不改成決策紀錄。12-27 版傾向 Grist／NocoDB，已推翻，舊內容見 git 歷史。
 
 目標：把 dobby 的資料從 Notion 搬到自己管的資料庫，管理員用網頁後台手動改資料，bot 直接讀寫同一個資料庫。
 
@@ -141,11 +141,11 @@ dobby 整套（bot、Filament、Postgres）估計約 300 MiB（推論）。Caddy
 
 ## 7. Spike（半天到一天）
 
-**結果：通過（2026-12-31），第 3 項的管理員真手機操作待做。** 數字和截圖見 [`admin-spike/README.md`](../../admin-spike/README.md)。
+**結果：五項都通過（2026-12-31）。** 數字和截圖見 [`admin-spike/README.md`](../../admin-spike/README.md)。
 
 1. 在長期分支上，於 Hetzner（或先在 Mac 上）起 Postgres 和 Filament。**通過**：Mac arm64 和 Hetzner x86_64 都用同一份 compose 起來。
 2. 用 Laravel migration 建「活動」和「報名」兩張表，放一點假資料或匯出的資料（匯出前先問使用者）。**通過**：只用假資料。
-3. 做活動清單和含預填值的新增表單，請一位管理員用手機實際新增、修改一筆。**清單、預填表單、新增與修改通過**（Chrome 模擬手機 viewport）；**管理員真手機操作待做**，使用者自己來。
+3. 做活動清單和含預填值的新增表單，請一位管理員用手機實際新增、修改一筆。**通過**：先用 Chrome 模擬手機 viewport 驗功能，再由使用者用真手機新增、修改，操作都沒問題。樣式和操作流程留到正式版再調。
 4. 用 `docker stats` 量記憶體，用 `curl` 量 Hetzner 到 `api.line.me` 的延遲。**通過**：Hetzner 上閒置 106 MiB、壓測峰值 125 MiB，主機 available 約 1.9 GiB；打一次 LINE API 約 0.33 秒，比台灣多約 0.25 秒。
 5. 從 TypeScript 用 SQL 讀寫同一張表，確認 transaction 能不能取代 `withMutex`。**通過**：`SELECT … FOR UPDATE` 鎖活動列，30 人同時報名 20 輪都沒有超賣。
 
