@@ -7,7 +7,7 @@
     "build": "tsup src/index.ts --format cjs --dts",
     "start": "node dist/index.cjs",
     "dev": "tsx watch src/index.ts",
-    "dev:docker": "docker compose -f docker-compose.dev.yml --env-file .env.ngrok up --build",
+    "dev:docker": "docker compose -f docker-compose.dev.yml --env-file .env.ngrok up --build app ngrok",
     "test": "vitest",
     "test:brief": "bash scripts/test-brief.sh",
     "test:coverage": "vitest run --coverage",

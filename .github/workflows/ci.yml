@@ -37,3 +37,46 @@ jobs:
         run: npm run test:brief || npm run test:brief
       - name: 建置
         run: npm run build
+
+  # admin/ 的 migration 是 schema 的唯一來源；db/schema.sql 是它的 dump（scripts/check-schema-dump.sh）。
+  schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        # 跟 docker-compose.dev.yml 的 db 同一版，pg_dump 的輸出才會一致
+        image: postgres:17.12-alpine
+        env:
+          POSTGRES_DB: dobby
+          POSTGRES_USER: dobby
+          POSTGRES_PASSWORD: dobby
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U dobby -d dobby"
+          --health-interval 2s
+          --health-retries 30
+    env:
+      DB_HOST: 127.0.0.1
+      DB_DATABASE: dobby
+      DB_USERNAME: dobby
+      DB_PASSWORD: dobby
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          # 跟 admin/Dockerfile 同一個版本
+          php-version: '8.3'
+          extensions: pdo_pgsql, intl, zip
+      - run: composer install --no-interaction --no-progress
+        working-directory: admin
+      - name: 建表
+        run: php artisan migrate:fresh --force
+        working-directory: admin
+      - name: db/schema.sql 與 migration 一致
+        run: bash scripts/check-schema-dump.sh
+        env:
+          DB_CONTAINER: ${{ job.services.postgres.id }}
+      - name: rollback
+        run: php artisan migrate:rollback --force
+        working-directory: admin

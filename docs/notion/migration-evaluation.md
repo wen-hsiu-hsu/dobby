@@ -1,6 +1,6 @@
 # 換掉 Notion 的評估
 
-> **狀態：方向已定（2026-12-30），spike 通過（12-31），還沒實裝。** 2026-12-27 清查、12-30 跟使用者逐題定案。決策紀錄見 [ADR 0026](../adr/0026-postgres-filament-on-hetzner.md)，這份不改成決策紀錄。12-27 版傾向 Grist／NocoDB，已推翻，舊內容見 git 歷史。
+> **狀態：方向已定（2026-12-30），spike 通過（12-31），在 `migration/hetzner` 分支實裝中。** 2026-12-27 清查、12-30 跟使用者逐題定案。決策紀錄見 [ADR 0026](../adr/0026-postgres-filament-on-hetzner.md)，這份不改成決策紀錄。12-27 版傾向 Grist／NocoDB，已推翻，舊內容見 git 歷史。
 
 目標：把 dobby 的資料從 Notion 搬到自己管的資料庫，管理員用網頁後台手動改資料，bot 直接讀寫同一個資料庫。
 
@@ -102,7 +102,7 @@ dobby 整套（bot、Filament、Postgres）估計約 300 MiB（推論）。Caddy
 
 **bot 一起搬，回覆不會變慢（回覆那段已實測，其餘推論）**：
 
-- 2026-12-31 實測，打一次 LINE API 從台灣約 0.08 秒變成約 0.33 秒，多約 0.25 秒（數字見 [`admin-spike/README.md`](../../admin-spike/README.md)）。LINE 送 webhook 到德國那段沒量，推論是同一個量級，一來一回合計多約 0.5 秒。
+- 2026-12-31 實測，打一次 LINE API 從台灣約 0.08 秒變成約 0.33 秒，多約 0.25 秒（數字見 [`admin-spike/README.md`](https://github.com/wen-hsiu-hsu/dobby/blob/d2cccd0/admin-spike/README.md)）。LINE 送 webhook 到德國那段沒量，推論是同一個量級，一來一回合計多約 0.5 秒。
 - 但每次查資料從打 Notion API（每次 0.3–0.5 秒，一個指令常要好幾次）變成本機查詢，省下的時間比多出來的多。
 - 只有不查資料的回覆（例如關鍵字自動回覆）會慢約半秒。
 - bot 留在 Pi、資料庫放德國是最慢的組合，每次查詢都要跨海。
@@ -125,13 +125,9 @@ dobby 整套（bot、Filament、Postgres）估計約 300 MiB（推論）。Caddy
 - **Notion integration 的權限維持現狀**，也就是從 wiki 根節點繼承，等 Notion 退役時一起撤掉。理由有兩個：收緊後 `結清` 經由 relation 拿到的值可能變成空的（推論），搬資料時也要讀得到 `收支明細`。
 - **從 Notion 匯出資料到檔案前要先問使用者。**
 
-## 6. 待決定事項
+## 6. schema 定案
 
-| 問題 | 預設 |
-|---|---|
-| `收支明細` 要不要一起搬 | 一起搬，不搬的話 `結清` 這條鏈就斷了 |
-| `零打` 改成獨立的表 | 改，會改變管理員手動加零打的方式 |
-| 管理員用 iOS 還是 Android | 優先度低，Filament 是網頁，兩種都能用 |
+`收支明細` 整張搬、`零打` 改獨立表、行事曆 `名稱` 刪除，三題由使用者 2026-12-31 定案。各表欄位和算出來的值寫在遷移計畫的「資料形狀」（`~/.claude/plans/postgres-migration/PLAN.md`，不在 repo 內）；實際的 schema 以 [`db/schema.sql`](../../db/schema.sql) 為準。
 
 跟遷移無關、這次清查發現的 Notion 整理事項：
 
@@ -141,7 +137,7 @@ dobby 整套（bot、Filament、Postgres）估計約 300 MiB（推論）。Caddy
 
 ## 7. Spike（半天到一天）
 
-**結果：五項都通過（2026-12-31）。** 數字和截圖見 [`admin-spike/README.md`](../../admin-spike/README.md)。
+**結果：五項都通過（2026-12-31）。** 數字和截圖見 [`admin-spike/README.md`](https://github.com/wen-hsiu-hsu/dobby/blob/d2cccd0/admin-spike/README.md)。
 
 1. 在長期分支上，於 Hetzner（或先在 Mac 上）起 Postgres 和 Filament。**通過**：Mac arm64 和 Hetzner x86_64 都用同一份 compose 起來。
 2. 用 Laravel migration 建「活動」和「報名」兩張表，放一點假資料或匯出的資料（匯出前先問使用者）。**通過**：只用假資料。
