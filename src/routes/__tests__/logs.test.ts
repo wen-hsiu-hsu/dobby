@@ -151,6 +151,41 @@ describe('createLogsRouter', () => {
     expect(html).toContain('<span class="tl-path">GET /pages/abc</span>');
   });
 
+  it('shows a database query as a 資料庫呼叫 step with its purpose, SQL, params and rows', async () => {
+    const events = [
+      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 0), type: 'message', sourceType: 'group', reqId: 'req-db', msg: 'Processing event' },
+      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 1), reqId: 'req-db', msg: 'DB query', sql: 'SELECT body_markdown FROM announcements WHERE key = $1', callId: 'd1', purpose: '查詢公告' },
+      { level: 20, time: Date.UTC(2024, 0, 1, 0, 0, 2), reqId: 'req-db', msg: 'DB query payload', params: ['INTRODUCE'], callId: 'd1' },
+      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 3), reqId: 'req-db', msg: 'DB query done', callId: 'd1', durationMs: 3 },
+      { level: 20, time: Date.UTC(2024, 0, 1, 0, 0, 4), reqId: 'req-db', msg: 'DB query rows', rows: [{ body_markdown: '自我介紹內文' }], callId: 'd1' },
+    ];
+    vi.mocked(readRecentLogs).mockResolvedValueOnce(events).mockResolvedValueOnce(events);
+
+    const html = await getLogsHtml();
+    expect(html).toContain('<span class="tl-path">SELECT body_markdown FROM announcements WHERE key = $1</span>');
+    expect(html).toContain('查詢公告');
+    expect(html).toContain('參數: [&quot;INTRODUCE&quot;]');
+    expect(html).toContain('自我介紹內文');
+    expect(html).not.toContain('Notion API 呼叫');
+
+    const { text } = await getLogsText({ reqId: 'req-db' });
+    expect(text).toContain('參數: ["INTRODUCE"]');
+  });
+
+  it('marks a failed database query as 資料庫呼叫失敗', async () => {
+    vi.mocked(readRecentLogs).mockResolvedValueOnce([
+      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 0), type: 'message', sourceType: 'group', reqId: 'req-dberr', msg: 'Processing event' },
+      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 1), reqId: 'req-dberr', msg: 'DB query', sql: 'SELECT 1', callId: 'd2' },
+      { level: 50, time: Date.UTC(2024, 0, 1, 0, 0, 2), reqId: 'req-dberr', msg: 'DB query failed', sql: 'SELECT 1', callId: 'd2', durationMs: 5, err: { message: 'connect ECONNREFUSED' } },
+    ]);
+
+    const html = await getLogsHtml();
+
+    expect(html).toContain('data-key="req-dberr" data-status="error"');
+    expect(html).toContain('資料庫呼叫失敗');
+    expect(html).not.toContain('Notion API 失敗');
+  });
+
   it('shows a "尚無回應記錄" note for a Notion call with no captured response', async () => {
     const html = await getEventDetailHtml('req-2');
     expect(html).toContain('尚無回應記錄');

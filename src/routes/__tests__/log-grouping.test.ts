@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupPairedEntries, buildFlowGroups, type NotionCallRow, type LineSendRow } from '../log-grouping.js';
+import { groupPairedEntries, buildFlowGroups, type BackendCallRow, type LineSendRow } from '../log-grouping.js';
 import type { LogEntry } from '../../utils/log-reader.js';
 
 let t = 0;
@@ -9,7 +9,7 @@ function entry(partial: Partial<LogEntry> & { msg: string }): LogEntry {
 }
 
 describe('groupPairedEntries', () => {
-  it('merges a single successful Notion call into one notion-call row', () => {
+  it('merges a single successful Notion call into one backend-call row', () => {
     const entries = [
       entry({ msg: 'Notion API request', method: 'GET', path: '/pages/abc', db: 'people', reqId: 'r1' }),
       entry({ level: 20, msg: 'Notion API request payload', method: 'GET', path: '/pages/abc', reqId: 'r1' }),
@@ -19,12 +19,34 @@ describe('groupPairedEntries', () => {
 
     const rows = groupPairedEntries(entries);
     expect(rows).toHaveLength(1);
-    const row = rows[0] as NotionCallRow;
-    expect(row.kind).toBe('notion-call');
+    const row = rows[0] as BackendCallRow;
+    expect(row.kind).toBe('backend-call');
     expect(row.attempts).toBe(1);
     expect(row.requestPayload).toBeDefined();
     expect(row.response).toBeDefined();
     expect(row.responsePayload).toBeDefined();
+  });
+
+  it('pairs two overlapping database queries by callId, keeping each one\'s SQL, params and rows', () => {
+    const entries = [
+      entry({ msg: 'DB query', sql: 'SELECT a', callId: 'a', reqId: 'r1', purpose: '查詢付款方式' }),
+      entry({ msg: 'DB query', sql: 'SELECT b', callId: 'b', reqId: 'r1' }),
+      entry({ level: 20, msg: 'DB query payload', params: ['B'], callId: 'b', reqId: 'r1' }),
+      entry({ msg: 'DB query done', callId: 'b', reqId: 'r1', durationMs: 2 }),
+      entry({ level: 20, msg: 'DB query rows', rows: [{ n: 2 }], callId: 'b', reqId: 'r1' }),
+      entry({ level: 50, msg: 'DB query failed', sql: 'SELECT a', callId: 'a', reqId: 'r1' }),
+    ];
+
+    const rows = groupPairedEntries(entries) as BackendCallRow[];
+
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ kind: 'backend-call', source: 'db', path: 'SELECT a', purpose: '查詢付款方式', attempts: 1 });
+    expect(rows[0]!.error).toBeDefined();
+    expect(rows[0]!.response).toBeUndefined();
+    expect(rows[1]).toMatchObject({ source: 'db', path: 'SELECT b' });
+    expect(rows[1]!.requestPayload!['params']).toEqual(['B']);
+    expect(rows[1]!.responsePayload!['rows']).toEqual([{ n: 2 }]);
+    expect(rows[1]!.error).toBeUndefined();
   });
 
   it('collapses a 429-retried call that eventually succeeds into one row with attempts === 3', () => {
@@ -38,7 +60,7 @@ describe('groupPairedEntries', () => {
     ];
 
     const rows = groupPairedEntries(entries);
-    const notionRows = rows.filter((r): r is NotionCallRow => r.kind === 'notion-call');
+    const notionRows = rows.filter((r): r is BackendCallRow => r.kind === 'backend-call');
     expect(notionRows).toHaveLength(1);
     expect(notionRows[0]!.attempts).toBe(3);
     expect(notionRows[0]!.response).toBeDefined();
@@ -55,7 +77,7 @@ describe('groupPairedEntries', () => {
     ];
 
     const rows = groupPairedEntries(entries);
-    const notionRows = rows.filter((r): r is NotionCallRow => r.kind === 'notion-call');
+    const notionRows = rows.filter((r): r is BackendCallRow => r.kind === 'backend-call');
     expect(notionRows).toHaveLength(1);
     expect(notionRows[0]!.attempts).toBe(2);
     expect(notionRows[0]!.error).toBeDefined();
@@ -71,7 +93,7 @@ describe('groupPairedEntries', () => {
     ];
 
     const rows = groupPairedEntries(entries);
-    const notionRows = rows.filter((r): r is NotionCallRow => r.kind === 'notion-call');
+    const notionRows = rows.filter((r): r is BackendCallRow => r.kind === 'backend-call');
     expect(notionRows).toHaveLength(2);
     for (const row of notionRows) {
       expect(row.request.reqId).toBe(row.response?.reqId);
@@ -95,7 +117,7 @@ describe('groupPairedEntries', () => {
 
     const rows = groupPairedEntries(entries);
     expect(rows.filter((r) => r.kind === 'single')).toHaveLength(0);
-    const notionRows = rows.filter((r): r is NotionCallRow => r.kind === 'notion-call');
+    const notionRows = rows.filter((r): r is BackendCallRow => r.kind === 'backend-call');
     expect(notionRows).toHaveLength(2);
     const a = notionRows.find((r) => r.purpose === 'A')!;
     const b = notionRows.find((r) => r.purpose === 'B')!;
@@ -118,7 +140,7 @@ describe('groupPairedEntries', () => {
     ];
 
     const rows = groupPairedEntries(entries);
-    const notionRows = rows.filter((r): r is NotionCallRow => r.kind === 'notion-call');
+    const notionRows = rows.filter((r): r is BackendCallRow => r.kind === 'backend-call');
     expect(notionRows).toHaveLength(2);
     const c1 = notionRows.find((r) => r.request['callId'] === 'c1')!;
     const c2 = notionRows.find((r) => r.request['callId'] === 'c2')!;
@@ -139,7 +161,7 @@ describe('groupPairedEntries', () => {
     ];
 
     const rows = groupPairedEntries(entries);
-    const notionRows = rows.filter((r): r is NotionCallRow => r.kind === 'notion-call');
+    const notionRows = rows.filter((r): r is BackendCallRow => r.kind === 'backend-call');
     expect(notionRows).toHaveLength(1);
     expect(notionRows[0]!.attempts).toBe(2);
     expect(rows.filter((r) => r.kind === 'single')).toHaveLength(1);
@@ -277,7 +299,7 @@ describe('groupPairedEntries', () => {
 
     const rows = groupPairedEntries(input);
 
-    expect(rows.map((r) => (r.kind === 'single' ? r.entry.msg : r.kind))).toEqual(['other bucket', 'Message classified', 'notion-call']);
+    expect(rows.map((r) => (r.kind === 'single' ? r.entry.msg : r.kind))).toEqual(['other bucket', 'Message classified', 'backend-call']);
     expect(rows.map((r) => r.seq)).toEqual([1, 2, 3]);
   });
 });
@@ -307,7 +329,7 @@ describe('buildFlowGroups', () => {
     expect(group!.misc).toHaveLength(0);
   });
 
-  it('puts a notion-call row into steps and a line-reply row into end', () => {
+  it('puts a backend-call row into steps and a line-reply row into end', () => {
     const entries = [
       entry({ msg: 'Notion API request', method: 'GET', path: '/pages/abc', reqId: 'r1' }),
       entry({ msg: 'Notion API response', method: 'GET', path: '/pages/abc', reqId: 'r1' }),
@@ -317,7 +339,7 @@ describe('buildFlowGroups', () => {
     const rows = groupPairedEntries(entries);
     const [group] = buildFlowGroups(rows);
     expect(group!.steps).toHaveLength(1);
-    expect(group!.steps[0]!.kind).toBe('notion-call');
+    expect(group!.steps[0]!.kind).toBe('backend-call');
     expect(group!.end?.kind).toBe('line-reply');
   });
 

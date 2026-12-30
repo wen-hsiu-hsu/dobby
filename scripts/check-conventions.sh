@@ -39,9 +39,16 @@ for f in "${files[@]}"; do
     done < <(grep -n 'process\.env' "$f" | grep -v '^\s*[0-9]*:\s*//')
   fi
 
-  # 4. repository 的 export 入口函式要用 withPurpose 包住本體（ADR 0005）
+  # 4. SQL 只能寫在 src/services/db/；外面呼叫 repository 的函式
+  if [[ "$f" != src/services/db/* ]]; then
+    while IFS= read -r hit; do
+      violations+=("$f:${hit%%:*}  直接用資料庫連線（SQL 只能寫在 src/services/db/）")
+    done < <(grep -nE "(from |import\()['\"](pg|[./a-z-]*db/pool(\.js)?)['\"]" "$f")
+  fi
+
+  # 5. repository 的 export 入口函式要用 withPurpose 包住本體（ADR 0005）
   #    函式開頭 4 行內要出現 withPurpose(；只轉呼叫其他已標註函式的，在 export 上一行註明 purpose-exempt
-  if [[ "$f" == src/services/notion/*-repository.ts ]]; then
+  if [[ "$f" == src/services/notion/*-repository.ts || "$f" == src/services/db/*-repository.ts ]]; then
     while IFS= read -r hit; do
       violations+=("$f:$hit  export 函式沒有用 withPurpose 包住（/logs 看不到呼叫目的）；只轉呼叫的話在上一行加 // purpose-exempt: <理由>")
     done < <(awk '
