@@ -70,6 +70,36 @@ describe('blocksToSections', () => {
   });
 });
 
+// 匯入寫出的 markdown 跟原本的 Notion 區塊不是一對一，這些情況解析端只能擇一。
+// 跟讀 Notion 時不一樣的地方寫在每個測試裡。
+describe('blocksToSections on imported markdown that is ambiguous', () => {
+  it('keeps the indent of a line that follows a soft break inside a toggle heading', () => {
+    // 兩種區塊樹寫出同一段：toggle 標題底下的第二個子段落（原本不縮排），或同層手打縮排的段落（原本有縮排）
+    expect(sections('## H', '  第一行', '第二行', '  第三段')).toEqual([{ heading: 'H', body: '第一行\n第二行\n  第三段' }]);
+  });
+
+  it('dedents anything indented right after a heading, even when it was not the heading\'s own content', () => {
+    // 原本：同步區塊、分欄、手打的行首空白都保留縮排
+    expect(sections('## H', '  同步內容')).toEqual([{ heading: 'H', body: '同步內容' }]);
+    expect(sections('## H', '    左欄', '    右欄')).toEqual([{ heading: 'H', body: '  左欄\n  右欄' }]);
+    expect(sections('## H', '  手打縮排')).toEqual([{ heading: 'H', body: '手打縮排' }]);
+  });
+
+  it('drops a blank line between two tables, whether the import added it or the admin typed it', () => {
+    // 原本：手打的空段落會在「前」「後」之間留一行空白
+    expect(sections('前', '| a |', '| --- |', '| 1 |', '', '| b |', '| --- |', '| 2 |', '後')).toEqual([
+      { heading: '', body: '前\n後' },
+    ]);
+  });
+
+  it('reads two tables with no blank line between them as one', () => {
+    // 匯入在兩個表格中間只隔著不輸出任何行的區塊（空清單項目、圖片）時會寫成這樣
+    expect(tables('| a |', '| --- |', '| 1 |', '| b |', '| --- |', '| 2 |')).toEqual([
+      { kind: 'table', header: ['a'], rows: [['1'], ['b'], ['---'], ['2']] },
+    ]);
+  });
+});
+
 describe('tables', () => {
   it('reads rows by header name, with escaped pipes, backslashes and line breaks in cells', () => {
     const [table] = tables('| 名稱 | 帳號 | 備註 |', '| --- | --- | --- |', '| A\\|B | C\\\\D | 一<br>二 |', '| 只有名稱 |');

@@ -82,7 +82,7 @@
 
 每種付款方式一格，有帳號的那格旁邊有「複製」按鈕，點一下就把帳號複製到剪貼簿，不用自己長按選取數字。
 
-付款方式存在 Notion 的表格裡，要換帳號或新增付款方式，改 Notion 就好，不用改程式。
+付款方式存在資料庫裡，要換帳號或新增付款方式改資料就好，不用改程式（見[公告與付款方式](docs/announcements.md)）。
 
 <br clear="right">
 
@@ -98,12 +98,13 @@ flowchart LR
     L -- webhook --> CF[Cloudflare Tunnel]
     CF --> A["Dobby<br/>Express + TypeScript<br/>(Docker on Raspberry Pi)"]
     A -- repository --> N[(Notion<br/>記帳／報名資料)]
+    A -- repository --> D[(Postgres<br/>公告／付款方式)]
     A -- "reply（Flex 卡片）" --> L
     GH[GitHub push] -- 自動部署 --> A
     P[GitHub Pages] -. 卡片圖片 .-> L
 ```
 
-- **Notion 當資料庫**：沿用團裡原本的記帳資料，所有讀寫都集中在 `src/services/notion/*-repository.ts`。
+- **Notion 當資料庫**：沿用團裡原本的記帳資料，所有讀寫都集中在 `src/services/notion/*-repository.ts`。公告和付款方式已經搬到 Postgres（`src/services/db/`），其餘陸續搬移中。
 - **自架部署**：跑在家裡的 Raspberry Pi 上，透過 Cloudflare Tunnel 對外，不用在路由器開 port；push 到 `main` 就自動部署。
 - **卡片圖片**放在 GitHub Pages，由 GitHub Actions 發布。
 
