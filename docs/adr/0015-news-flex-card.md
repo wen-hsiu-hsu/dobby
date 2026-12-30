@@ -1,5 +1,7 @@
 # 公告改用依 Notion 標題分段的 Flex 卡
 
+> 後續變更：見 [ADR 0026](0026-postgres-filament-on-hetzner.md)（公告和付款方式改存 Postgres，現在的格式見 [announcements.md](../announcements.md)）
+
 `@Dobby 公告` 原本把 Notion「所有公告」的 `NEWS_TEMPLATE` 頁面轉成純文字（`blocksToText`）、代入當季變數後整段回覆。報名狀態卡、指令清單卡、名單卡、付款資訊卡都改成 Flex 後（[ADR 0010](0010-registration-status-flex-card.md)、[0012](0012-command-list-flex-card.md)、[0013](0013-name-list-flex-card.md)、[0014](0014-payment-flex-card.md)），公告也改成同風格的卡片，由 `src/commands/news-card.ts` 的 `buildNewsBubble()` 組裝。以下記錄幾個取捨。
 
 **版面只認 Notion 的「標題」和「分隔線」，文字全部照管理員打的內容。** 公告很長，而且是管理員在 Notion 自由編輯的，改成卡片最大的風險是版面寫死在程式裡，管理員就不能只改 Notion。mockup 比較過三種做法：A 把整段文字原樣放進卡片，只加照片標題區；B 依 Notion 的標題切段，標題變灰色小標，段落之間畫細線；C 在 B 上面再加一排「季打每人／零打每次／地點／場地數」重點格，由程式排版。使用者選 B。A 看起來跟純文字差不多；C 的重點格跟 Notion 裡「季打費用」等段落內容重複，要管理員刪掉那幾段，這幾段的版面改由程式決定，管理員就不能再自己改。B 的規則管理員容易理解：新增一段就是在 Notion 加一個標題，刪段落、改字、調順序都不用動程式。

@@ -1,5 +1,7 @@
 # 季公告改成「一段純文字＋數張 Flex 卡」
 
+> 後續變更：見 [ADR 0026](0026-postgres-filament-on-hetzner.md)（公告和付款方式改存 Postgres，現在的格式見 [announcements.md](../announcements.md)）
+
 `@Dobby season <季度>` 原本把 Notion `NEW_SEASON` 模板轉成純文字，用手打的 `————————` 切成最多 5 則 text，管理員複製、潤飾後貼到群組。2026-10-01 使用者決定不再潤飾，直接轉傳 bot 的回覆，所以改成跟公告卡（[ADR 0015](0015-news-flex-card.md)）同風格的卡片，由 `src/commands/season-card.ts` 的 `buildSeasonBubble()` 組裝。以下記錄幾個取捨。
 
 **含 `{NEW_SEASON_NEWS}` 的段落回純文字，其他段落回卡片。** 第一段是 `NEWS_TEMPLATE` 的內容，管理員要貼進 LINE 記事本，記事本只能貼文字，卡片的文字又不能複製，所以這段必須是純文字。判斷規則看「段落裡有沒有這個變數」，不寫死「第一段」，管理員調整段落順序時不用改程式。
