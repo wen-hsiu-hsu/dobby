@@ -16,6 +16,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -50,20 +51,7 @@ class TransactionResource extends Resource
                     ->options(array_combine(Transaction::CATEGORIES, Transaction::CATEGORIES))
                     ->required()
                     ->live()
-                    ->columnSpanFull(),
-                // 有付款人和季度的季租繳費會讓那個人離開未繳名單，金額是 0 也一樣，所以至少要 1。
-                // 補齊匯入舊資料的付款人或季度時也適用
-                TextInput::make('amount')
-                    ->label('金額')
-                    ->helperText('收入填正數，支出填負數（例如 -500）。')
-                    ->placeholder('0')
-                    ->integer()
-                    // 手機的數字鍵盤沒有負號，所以不指定 inputmode
-                    ->inputMode(null)
-                    ->required(self::countsAsPaid(...))
-                    ->minValue(fn (Get $get): int => self::countsAsPaid($get) ? 1 : -99999999)
-                    ->maxValue(99999999)
-                    ->dehydrateStateUsing(fn ($state): int => (int) $state)
+                    ->afterStateUpdated(self::fillSeasonFee(...))
                     ->columnSpanFull(),
                 Select::make('member_id')
                     ->label('付款人')
@@ -85,6 +73,23 @@ class TransactionResource extends Resource
                     ->visible(fn (Get $get): bool => in_array($get('category'), Transaction::SEASON_LINKED, true))
                     ->required(self::needsPayerAndSeason(...))
                     ->helperText(fn (Get $get): ?string => self::unpaidHint($get('category'), $get('member_id')))
+                    ->live()
+                    ->afterStateUpdated(self::fillSeasonFee(...))
+                    ->columnSpanFull(),
+                // 放在季度下面，自動帶入的金額才會出現在剛選的欄位旁邊。
+                // 有付款人和季度的季租繳費會讓那個人離開未繳名單，金額是 0 也一樣，所以至少要 1。
+                // 補齊匯入舊資料的付款人或季度時也適用
+                TextInput::make('amount')
+                    ->label('金額')
+                    ->helperText('收入填正數，支出填負數（例如 -500）。')
+                    ->placeholder('0')
+                    ->integer()
+                    // 手機的數字鍵盤沒有負號，所以不指定 inputmode
+                    ->inputMode(null)
+                    ->required(self::countsAsPaid(...))
+                    ->minValue(fn (Get $get): int => self::countsAsPaid($get) ? 1 : -99999999)
+                    ->maxValue(99999999)
+                    ->dehydrateStateUsing(fn ($state): int => (int) $state)
                     ->columnSpanFull(),
                 Textarea::make('note')
                     ->label('備註（付款方式、付款人、時間）')
@@ -155,6 +160,19 @@ class TransactionResource extends Resource
     private static function countsAsPaid(Get $get): bool
     {
         return $get('category') === Transaction::SEASON_FEE && filled($get('member_id')) && filled($get('season_id'));
+    }
+
+    /** 季租繳費選好季度就帶入那一季的每人實際收費（那一季沒設就不動），之後仍可自己改。 */
+    private static function fillSeasonFee(Get $get, Set $set): void
+    {
+        if ($get('category') !== Transaction::SEASON_FEE) {
+            return;
+        }
+
+        $price = Season::find($get('season_id'))?->price_per_person;
+        if ($price !== null) {
+            $set('amount', $price);
+        }
     }
 
     private static function unpaidHint(?string $category, int|string|null $memberId): ?string

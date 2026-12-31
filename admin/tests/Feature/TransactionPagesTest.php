@@ -7,6 +7,7 @@ use App\Filament\Resources\Transactions\Pages\EditTransaction;
 use App\Filament\Resources\Transactions\Pages\ListTransactions;
 use App\Models\Transaction;
 use App\Models\User;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -123,6 +124,50 @@ class TransactionPagesTest extends TestCase
         }
 
         $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public function test_choosing_a_season_for_a_season_fee_fills_in_that_seasons_price(): void
+    {
+        $member = $this->member('球友甲');
+        $q1 = $this->season('2027-Q1', $member);
+        $q1->update(['price_per_person' => 2800]);
+        $q2 = $this->season('2027-Q2', $member);
+        $q2->update(['price_per_person' => 3100]);
+        $unpriced = $this->season('2027-Q3', $member);
+
+        Livewire::test(CreateTransaction::class)
+            // 測試裡填值一定會跑更新 hook；瀏覽器要 live 才會在選季度當下帶入
+            ->assertFormFieldExists('season_id', checkFieldUsing: fn (Select $field): bool => $field->isLive())
+            ->fillForm(['category' => '季租繳費', 'member_id' => $member->id])
+            ->fillForm(['season_id' => $q1->id])
+            ->assertSchemaStateSet(['amount' => 2800])
+            ->fillForm(['season_id' => $q2->id])
+            ->assertSchemaStateSet(['amount' => 3100])
+            // 這一季沒設金額：原本的不動
+            ->fillForm(['season_id' => $unpriced->id])
+            ->assertSchemaStateSet(['amount' => 3100])
+            // 帶入後可以改，存的是改過的
+            ->fillForm(['season_id' => $q1->id])
+            ->fillForm(['amount' => 1400])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $this->assertDatabaseHas('transactions', ['season_id' => $q1->id, 'amount' => 1400]);
+    }
+
+    public function test_the_price_is_only_filled_in_for_a_season_fee_however_the_two_are_picked(): void
+    {
+        $season = $this->season('2027-Q1');
+        $season->update(['price_per_person' => 2800]);
+
+        // 場地費也能選季度，但不帶入每人收費；之後改成季租繳費才帶入
+        Livewire::test(CreateTransaction::class)
+            ->fillForm(['category' => '場地費'])
+            ->fillForm(['amount' => -10000])
+            ->fillForm(['season_id' => $season->id])
+            ->assertSchemaStateSet(['amount' => -10000])
+            ->fillForm(['category' => '季租繳費'])
+            ->assertSchemaStateSet(['amount' => 2800]);
     }
 
     public function test_the_season_field_says_which_seasons_the_payer_still_owes(): void
