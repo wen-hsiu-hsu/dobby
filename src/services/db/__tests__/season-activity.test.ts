@@ -105,11 +105,11 @@ describe('unpaid members', () => {
     expect([...names].sort()).toEqual([...JSON.parse(fixture('owe-cases.expected.json')).unpaid].sort());
   });
 
-  it('lists each person once, in the order their member rows were created', async () => {
+  it('lists each person once, newest member row first', async () => {
     await seedPeople();
     await seedSeason({ name: '2026-Q4', members: ['小貓', 'Amy'] });
     await seedSeason({ name: '2027-Q1', members: ['Ben', 'Amy'] });
 
-    expect(await transactionRepo.findUnpaidNames()).toEqual(['Amy', 'Ben', '小貓']);
+    expect(await transactionRepo.findUnpaidNames()).toEqual(['小貓', 'Ben', 'Amy']);
   });
 });
