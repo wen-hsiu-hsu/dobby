@@ -46,7 +46,7 @@
 
 比這行更早 return 的兩種訊息各有自己的一行，在 info 層也分得出來：非文字訊息（貼圖、圖片等）記 debug 的 `Message ignored: not text`（帶 `messageType`；群組裡量大、又不需要處理，所以放 debug），來源沒有 userId 的文字訊息記 info 的 `Message ignored: no userId`（使用者會覺得 bot 沒反應，所以要在 info 看得到；刻意不用 warn，免得每一筆都被標成「警告」）。這兩種都算「對話」、狀態是「完成」。
 
-**舊 log 檔的 fallback**：加這行之前寫下的 log 沒有 `Message classified`，改看 debug 層的 `Routing command`/`Message looks like command but failed to parse`（指令；後者是已移除的解析失敗分支，實際上從沒出現過，留著比對無害）或 `Auto-reply lookup`/`Skipping auto-reply for admin`（對話）；再沒有就退而用「這個流程有沒有 Notion API 呼叫」猜。這個猜法不準——`message-handler.ts` 對每則文字訊息都會查一次 USERS，所以舊的 info log 檔裡，文字訊息都會被判成指令，沒回覆的閒聊還會被標成「警告」。正式環境常駐 `debug`（見 `docs/overview.md`「日誌」小節），舊檔也有 debug 行，不受影響。
+**舊 log 檔的 fallback**：加這行之前寫下的 log 沒有 `Message classified`，改看 debug 層的 `Routing command`/`Message looks like command but failed to parse`（指令；後者是已移除的解析失敗分支，實際上從沒出現過，留著比對無害）或 `Auto-reply lookup`/`Skipping auto-reply for admin`（對話）；再沒有就退而用「這個流程有沒有 Notion API 呼叫」猜。這個猜法不準——當時 `message-handler.ts` 對每則文字訊息都會查一次 Notion USERS，所以舊的 info log 檔裡，文字訊息都會被判成指令，沒回覆的閒聊還會被標成「警告」。正式環境常駐 `debug`（見 `docs/overview.md`「日誌」小節），舊檔也有 debug 行，不受影響。
 
 ## 每個事件卡片顯示什麼
 
