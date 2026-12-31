@@ -94,9 +94,11 @@ export type GuestMap = Record<string, string | null>;
 
 const SEASON_DEFAULTS = { courts: 2, guestFee: 170, rentalCount: 0, hourlyPrice: 450 } as const;
 const CATEGORIES = ['雜項', '贊助', '零打', '季租繳費', '設備/耗材', '場地費', '退款'];
+const SEASON_LINKED_CATEGORIES = ['季租繳費', '場地費'];
 const REMINDER_TYPES = ['繳費', '報名'];
 const ACTIVITY_TYPES = [...REMINDER_TYPES, '打球', '打球暫停'];
 const FRIEND = '的朋友';
+const OLD_FRIEND = '朋友';
 const LINE_USER_ID = /^U[0-9a-f]{32}$/;
 
 const seasonNameForDate = (date: string): string =>
@@ -108,12 +110,16 @@ export function guestDisplay(name: string, isSeasonMember: boolean, seq: number)
   return seq === 1 ? prefix : `${prefix} (${seq})`;
 }
 
-/** `X的朋友 (2)` → body `X的朋友`、name `X`、seq 2。 */
+/**
+ * `X的朋友 (2)` → body `X的朋友`、name `X`、seq 2。
+ * 2026-09 以前的手寫格式 `X朋友+2`、`X+2` 也拆成 name `X`、seq 2。
+ */
 export function splitGuest(text: string): { body: string; name: string; seq: number } {
-  const match = /^(.+) \(([1-9]\d*)\)$/.exec(text);
+  const match = /^(.+?)(?: \(([1-9]\d*)\)|\+([1-9]\d*))$/.exec(text);
   const body = match ? match[1]! : text;
-  const name = body.endsWith(FRIEND) && body.length > FRIEND.length ? body.slice(0, -FRIEND.length) : body;
-  return { body, name, seq: match ? Number(match[2]) : 1 };
+  const marker = [FRIEND, OLD_FRIEND].find((m) => body.endsWith(m) && body.length > m.length);
+  const name = marker ? body.slice(0, -marker.length) : body;
+  return { body, name, seq: match ? Number(match[2] ?? match[3]) : 1 };
 }
 
 const taipei = new Intl.DateTimeFormat('en-CA', {
@@ -284,7 +290,8 @@ export function transform(snapshot: Snapshot, guestMap: GuestMap, today: string)
       defaultCourts: whole(page.courts ?? SEASON_DEFAULTS.courts, '場地數'),
       guestFee: whole(page.guestFee ?? SEASON_DEFAULTS.guestFee, '零打費用'),
       location: page.location,
-      rentalCount: whole(page.rentalCount ?? SEASON_DEFAULTS.rentalCount, '租借次數'),
+      // 單位是 2 小時一次，有半次（12.5）；bot 本來就當小數用
+      rentalCount: page.rentalCount ?? SEASON_DEFAULTS.rentalCount,
       courtHourlyPrice: whole(page.hourlyPrice ?? SEASON_DEFAULTS.hourlyPrice, '每場/小時 定價'),
       pricePerPerson: whole(page.pricePerPerson, '每人實際收費'),
       refundPerPerson: whole(page.refundPerPerson, '季打退費'),
@@ -448,8 +455,10 @@ export function transform(snapshot: Snapshot, guestMap: GuestMap, today: string)
     const season = seasonId === undefined ? null : (seasonByPageId.get(seasonId) ?? null);
     if (seasonId !== undefined && season === null) warn('收支明細的季度不存在', what);
     if (page.seasonIds.length > 1) warn('收支明細連到多個季度（取第一個）', what);
-    // Notion 的 `結清` 不看項目，丟掉季度的話欠費名單會變
-    if (season !== null && page.category !== '季租繳費') block('不是季租繳費卻填了子項｜季租繳費', what);
+    // Notion 的 `結清` 不看項目，丟掉季度的話欠費名單會變。場地費連季度記的是付給哪一季的場租
+    if (season !== null && !SEASON_LINKED_CATEGORIES.includes(page.category ?? '')) {
+      block('季租繳費、場地費以外的項目填了子項｜季租繳費', what);
+    }
     if (page.title) warn('收支明細的 `-` 欄有內容（不搬）', `${what}：「${page.title}」`);
     transactions.push({
       occurredOn,

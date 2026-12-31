@@ -45,6 +45,12 @@ describe('零打字串', () => {
     expect(result.issues.filter((i) => i.category === '匯入後零打顯示名和 Notion 不同')).toEqual([]);
   });
 
+  it('2026-09 以前的手寫格式 `X朋友+N`、`X+N` 也對到人', async () => {
+    const result = await withGuests(['甲朋友', '甲朋友+2', '乙+3']);
+    expect(guestRows(result)).toEqual([['甲', 1], ['甲', 2], ['乙', 3]]);
+    expect(result.guests.map((g) => g.via)).toEqual(['auto', 'auto', 'auto']);
+  });
+
   it('沒連名冊的帳號用暱稱對，U 開頭的值用 LINE userId 對', async () => {
     const result = await withGuests(['丙暱稱', `${lineId('b')} (2)`]);
     expect(guestRows(result)).toEqual([['丙暱稱', 1], ['乙', 2]]);
@@ -189,6 +195,12 @@ describe('季租紀錄', () => {
     });
   });
 
+  it('租借次數可以有半次', async () => {
+    const result = await run({ seasons: [season('s', '2025-Q2', [], { rentals: 12.5 })] });
+    expect(categories(result, true)).toEqual([]);
+    expect(result.data.seasons[0]!.rentalCount).toBe(12.5);
+  });
+
   it('超過 25 位的報名人照 relation 順序全部搬', async () => {
     const ids = Array.from({ length: 30 }, (_, i) => `p-${i}`);
     const { data } = await run({
@@ -204,10 +216,19 @@ describe('收支明細', () => {
     ['缺時間', { category: '雜項', income: 1 }, '收支明細缺時間'],
     ['缺項目', { date: '2026-01-03', income: 1 }, '收支明細缺項目'],
     ['金額不是整數', { date: '2026-01-03', category: '雜項', income: 1.5 }, '數值不是整數'],
-    ['不是季租繳費卻填了季度', { date: '2026-01-03', category: '退款', season: 's' }, '不是季租繳費卻填了子項｜季租繳費'],
+    ['季租繳費、場地費以外填了季度', { date: '2026-01-03', category: '零打', season: 's' }, '季租繳費、場地費以外的項目填了子項｜季租繳費'],
   ])('%s 會擋下匯入', async (_name, fields, category) => {
     const result = await run({ seasons: [season('s', '2026-Q1', [])], transactions: [transaction('t', fields)] });
     expect(categories(result, true)).toEqual([category]);
+  });
+
+  it('場地費可以連季度（付給哪一季的場租）', async () => {
+    const result = await run({
+      seasons: [season('s', '2026-Q1', [])],
+      transactions: [transaction('t', { date: '2026-01-03', category: '場地費', expense: 23400, season: 's' })],
+    });
+    expect(categories(result, true)).toEqual([]);
+    expect(result.data.transactions).toEqual([expect.objectContaining({ category: '場地費', season: 0 })]);
   });
 
   it('整列空白的略過並列出，金額空白當 0', async () => {

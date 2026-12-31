@@ -147,7 +147,7 @@ export async function readDataset(client: pg.Client): Promise<Dataset> {
       defaultCourts: s.default_courts,
       guestFee: s.guest_fee,
       location: s.location,
-      rentalCount: s.rental_count,
+      rentalCount: Number(s.rental_count),
       courtHourlyPrice: s.court_hourly_price,
       pricePerPerson: s.price_per_person,
       refundPerPerson: s.refund_per_person,

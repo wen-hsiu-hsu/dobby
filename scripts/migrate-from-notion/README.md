@@ -40,7 +40,7 @@ docker compose -f docker-compose.dev.yml -p dobby-dev run --rm admin php artisan
 
 ## guest-map
 
-零打字串照 `X`、`X (N)`、`X的朋友`、`X的朋友 (N)`、LINE userId 自動對到人。對不到的由使用者逐筆決定，寫成 JSON：
+零打字串照 `X`、`X (N)`、`X的朋友`、`X的朋友 (N)`、LINE userId 自動對到人；2026-09 以前手寫的 `X朋友`、`X朋友+N`、`X+N` 也認。對不到的由使用者逐筆決定，寫成 JSON：
 
 ```json
 { "舊暱稱": "成員姓名", "某人的朋友 (2)": "LINE userId", "路人": null }
@@ -58,6 +58,7 @@ docker compose -f docker-compose.dev.yml -p dobby-dev run --rm admin php artisan
 | 兩個帳號連到同一人 | 管理員、發言多的那個併進去，另一個自成一列（`name` 留空） |
 | 同一個 `user_id` 有多筆 USERS | 合併成一列 |
 | 季租 `場地數`、`零打費用`、`租借次數`、`定價` 空白 | 照 bot 的預設 2、170、0、450 |
+| 季租 `租借次數` 有小數（半次） | 照搬，欄位存到小數一位 |
 | 行事曆 `時間` 只有日期 | 20:00–22:00 |
 | 行事曆 `名稱` 不是那天的日期 | 接到 `note` 前面 |
 | 類型「繳費」「報名」 | 不是活動。同一天有活動就併進它的 `note`，沒有就不匯入；有人在上面報名或請假的話當「打球」匯入 |
@@ -69,7 +70,7 @@ docker compose -f docker-compose.dev.yml -p dobby-dev run --rm admin php artisan
 - 人員清單、季租時段、公告頁同名
 - 同一天有兩筆打球（含打球暫停）的行事曆頁
 - 場地數超過 3、不認得的行事曆類型
-- 收支明細缺時間或項目、金額不是整數、不是「季租繳費」卻填了 `子項｜季租繳費`
+- 收支明細缺時間或項目、金額不是整數、「季租繳費」「場地費」以外的項目填了 `子項｜季租繳費`（場地費連季度記的是付給哪一季的場租）
 - `PAYMENT_V2` 沒有開標題列且含「名稱」欄的表格
 - guest-map 指到不存在的成員
 
