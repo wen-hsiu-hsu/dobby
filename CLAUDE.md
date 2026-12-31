@@ -14,7 +14,7 @@
 - **Notion 存取一律走 repository**（`src/services/notion/*-repository.ts`），不要在 handler 裡直接呼叫 Notion SDK。
 - **新增 repository 的 export 入口函式**（會被 command handler 直接呼叫的那個，不是內部 helper）要用 `withPurpose('...')`（`src/utils/request-context.ts`）包住函式本體，`/logs` 頁面的事件時間軸才看得到這次 Notion 呼叫的目的。不用改函式簽名、不用改呼叫端。理由見 `docs/adr/0005-purpose-context-layered-on-reqid.md`。
 - 上面幾條能用 grep 判斷的（`pushMessage`、Notion SDK 直接 import、`process.env`、repository export 沒包 `withPurpose`）由 `scripts/check-conventions.sh` 檢查，編輯 `.ts` 後和 commit 前的 hook 會自動跑。只轉呼叫其他已標註函式的 repository export（例如快取包裝），在 export 上一行加 `// purpose-exempt: <理由>`。
-- **讀取 → 計算 → 寫回的操作用 `withMutex`**（`src/services/mutex.ts`），key 用活動日期字串（例如 `2026-05-09`），不用 Notion 頁面 ID（避免多一次查詢才能知道 lock key）。報名、請假都遵循此模式。
+- **報名、請假這類「讀取 → 計算 → 寫回」放在同一個 transaction 裡，先鎖活動列**：走 `src/services/db/activity-repository.ts` 的 `changeByDate()`（`SELECT … FOR UPDATE` 鎖那一天的活動），呼叫端經 `commands/registration/write-activity.ts` 照到達順序排隊。理由見 `docs/adr/0028-row-lock-replaces-mutex.md`。
 - **環境變數只能加在 `src/config/env.ts` 的 zod schema**，缺值要 fail-fast，不要用 `?? fallback` 掩蓋。
 - Notion API 有 rate limit（~3 req/s），批次操作間要加 delay（參考 `schedulers/display-name-update.ts` 的 400ms）。
 - **回覆一律用 `replyMessage`，不用 `pushMessage`**：bot 用的是 LINE 免費方案，push 訊息每月有額度上限，而指令都是透過 webhook 觸發，用 replyToken 回覆就夠了。replyToken 用盡等邊界情況也不改用 push 補發。唯一例外是既有的 `schedulers/weekly-push.ts` 週報推播。
@@ -31,7 +31,7 @@
 
 ## 測試
 
-用 `createTestBot`（`src/test-utils/`）一行驅動 bot 並斷言 LINE 回覆內容 + Notion 呼叫。測試檔開頭需 mock `notion-fetch.js`、`config/line.js`、`services/mutex.js`（見 `src/test-utils/README.md`）。不要用 `npm run record-fixtures` 覆蓋 `src/test-utils/fixtures/` 下手寫的合成 fixture。
+用 `createTestBot`（`src/test-utils/`）一行驅動 bot 並斷言 LINE 回覆內容與資料庫的列。測試檔開頭需 mock `config/line.js`，並接測試資料庫（見 `src/test-utils/README.md`）。
 
 跑測試一律用 `npm run test:brief`（可接 `-- <檔案>` 或 `-- -t "名稱"`）：固定 `--dir src`、通過只印摘要、失敗只印失敗報告，不要自己組 `npx vitest ... | grep` 管線；派 subagent 時 prompt 也寫這個指令。Claude Code 裡 `git commit` 前有 git hook（`.githooks/pre-commit`，`npm ci` 時自動啟用）在 commit 所在的 checkout 跑慣例檢查＋tsc＋測試，失敗會擋下。
 

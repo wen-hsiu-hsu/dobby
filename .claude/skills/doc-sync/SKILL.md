@@ -19,7 +19,7 @@ description: 功能或修正完成後，檢查並同步 dobby 的文件（docs/ 
 |------|------|
 | `src/commands/**` 的指令行為、回覆文字 | `docs/commands.md` |
 | 新增指令 | `docs/development.md`「新增指令」6 步驟、`command-list-card.ts` 是否列入（是否限管理員）、`docs/commands.md` |
-| 報名、請假、容量計算、`withFreshCalendarEvent`、mutex | `docs/registration.md`、`docs/adr/0001-*`、`docs/adr/0002-*` |
+| 報名、請假、容量計算、`writeActivity`／`changeByDate`、列鎖 | `docs/registration.md`、`docs/adr/0028-*` |
 | `src/services/notion/**`、Notion 欄位 | `docs/notion/databases.md`、`docs/notion/schemas/*.json`；新的 repository 入口函式有沒有包 `withPurpose` |
 | `src/handlers/**`、事件流程 | `docs/architecture.md` |
 | `src/schedulers/**` | `docs/schedulers.md` |
