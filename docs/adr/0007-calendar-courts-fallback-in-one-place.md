@@ -1,5 +1,7 @@
 # 本週場地數的 fallback 只寫在 `resolveCourts()` 一處，不要在別處直接讀 `season.courts`
 
+> 後續變更：`readCourts()` 不再記 warn，它只剩報名／請假在用；其他地方讀 `activities.courts`，資料庫限定 1～3
+
 場地數有兩個來源：「行事曆」當週頁面的 `場地數`（`CalendarEvent.courts`，未填為 `null`），以及「季租承租紀錄」的當季預設 `場地數`（`SeasonRecord.courts`）。規則是**行事曆有填就用行事曆，沒填才用季預設**，這條 fallback 只實作在 `src/commands/registration/capacity-calculator.ts` 的 `resolveCourts()`，而 `calculateTotalSlots()` 在內部呼叫它。
 
 **為什麼放在 `calculateTotalSlots` 裡，而不是放在 `getEventOccupancy` 算好再傳下去**：會用到場地數算名額的地方不只一個——`getEventOccupancy`（回覆顯示的名額）、`calculateAddCapacity`（`+N` 真正擋名額的判斷）、`leave-handler.ts` 請假／銷假寫入後自己重算的 `newTotalSlots`。這三個地方都直接拿 `season` 去算，如果 fallback 只寫在 `getEventOccupancy`，另外兩條路徑會繼續用季預設，結果是「回覆說剩 6 個名額、實際卻讓你報到 13 個」或「報名用行事曆場地數、銷假回覆卻用季預設」這種不一致。最初規劃這個功能時（2026-09-25）就差點漏掉 `calculateAddCapacity` 這條路徑。把 fallback 放進三者共用的 `calculateTotalSlots`，並讓它的 event 參數**必填** `courts`，漏傳時會直接編譯失敗，不會靜默退回季預設。

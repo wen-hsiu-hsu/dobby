@@ -33,7 +33,7 @@
 
 - [ ] **同一場活動 10 秒內大約只能處理 8～9 則報名／請假，搶報時排在後面的人就算 Notion 正常也會收到逾時訊息。**（2026-10-05 從本機 log 推算，尚未實測）
 
-    現況：報名／請假都鎖活動日期（`with-fresh-calendar-event.ts:40`），每個任務在鎖內做一次 refetch（`calendarRepo.findByDate`）加一次 PATCH（`updateGuests` 或 `updateAbsentees`，`calendar-repository.ts:76`、`:84`）。2026-10-04 20:41 改成鎖外組卡片之後，本機 log 的佔鎖時間（`Mutex task finished` 的 `heldMs`，日期 key）n=18：中位數 1,066ms，最短 829ms，最長 2,992ms。逾時是 10 秒（`mutex.ts:9`），而且從呼叫 `withMutex` 起算、包含排隊時間，所以同一個 key 一次湧進 N 則時，第 N 則大約要等 (N−1)×1.07 秒才輪到。算下來大約第 9～10 則開始逾時，遇到長尾的話更早。
+    現況：報名／請假都鎖活動日期（`with-fresh-calendar-event.ts:40`），每個任務在鎖內做一次 refetch（`calendarRepo.findByDate`）加一次 PATCH（`updateGuests` 或 `updateAbsentees`，`calendar-repository.ts:54`、`:62`）。2026-10-04 20:41 改成鎖外組卡片之後，本機 log 的佔鎖時間（`Mutex task finished` 的 `heldMs`，日期 key）n=18：中位數 1,066ms，最短 829ms，最長 2,992ms。逾時是 10 秒（`mutex.ts:9`），而且從呼叫 `withMutex` 起算、包含排隊時間，所以同一個 key 一次湧進 N 則時，第 N 則大約要等 (N−1)×1.07 秒才輪到。算下來大約第 9～10 則開始逾時，遇到長尾的話更早。
 
     **不是 bug**，資料不會錯：逾時的任務仍會依序寫入（[ADR 0002](adr/0002-mutex-timeout-does-not-cancel-task.md)），使用者會收到「已排隊，會依序處理」並被引導用 `@Dobby next` 確認（[ADR 0019](adr/0019-members-verify-timeout-via-next.md)）。但這比 43 秒那種 Notion 長尾更可能發生：只要週五開放報名時同一場有十人左右幾乎同時 `+1` 就會觸發。目前 log 幾乎都是測試流量（報名只有 2 個 userId），**還沒觀察過真正的搶報**，上面的上限是推算的。
 

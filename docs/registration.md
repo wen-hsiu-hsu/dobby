@@ -172,11 +172,9 @@ mutex 的 FIFO 排的是「呼叫 `withMutex` 的先後」，但進鎖前要查�
 
 設計理由、不能改成的寫法見 [ADR 0018](adr/0018-entry-gate-orders-lock-entry.md)。
 
-### 進鎖前的季資料快取
+### 進鎖前的查詢
 
-季資料（`seasonRepo.findByNameCached`）讀 in-memory 快取，TTL 60 秒，只有報名／請假使用，其他指令照樣即時查。所以在 Notion 改了季租名單或季預設場地數，60 秒內的報名／請假可能還用舊值。快取不能取代閘門，也不會提高鎖內的吞吐量。做法見 [ADR 0020](adr/0020-pre-lock-read-cache.md)。
-
-成員查詢（Postgres）和對象在人員清單的頁面查詢（Notion）都不快取。
+成員和季資料查 Postgres，不快取，後台改完下一則指令就生效。請假在鎖外另外要查一次人員清單頁面（Notion）。
 
 ## Target Resolver（誰在報名）
 
@@ -188,7 +186,7 @@ mutex 的 FIFO 排的是「呼叫 `withMutex` 的先後」，但進鎖前要查�
 | @mention 指定 | 有目標 userId | 用目標 userId 查 `members` |
 | 名字指定 | `@名字` 沒帶 userId（LINE 電腦版的 mention），或 @mention 的 userId 不在 `members` | 用 `@` 後面的文字比對 `members.name` |
 
-顯示名稱是名冊名（`name`），空著才用 LINE 顯示名稱。季租身分和請假用名冊名去 Notion 人員清單找同名頁面比對，名冊名空著的人一律當零打（[members.md](members.md#季租身分和請假暫時的做法)）。
+顯示名稱是名冊名（`name`），空著才用 LINE 顯示名稱。季租身分看對象在不在 `season_members`；請假另外要用名冊名去 Notion 人員清單找同名頁面（[members.md](members.md#季租身分和請假暫時的做法)）。
 
 「名字指定」是 `name` 精確比對。沒有 `@` 的純文字（例如 `@Dobby +1 名字`）不會走到這裡，會直接回「指令格式錯誤：指定對象需使用 @Name」。在群組發過言的人都有名冊名（撞名或查不到顯示名稱除外），所以用他建立當下的 LINE 名稱也能指定到；之後他在 LINE 改名，mention 帶出的新名字不會對到 `name`。
 
@@ -260,8 +258,8 @@ outcome 行不是「每個事件恰好一行」，例外有這些：
 
 - **mutex 逾時**：當下沒有 outcome，wrapper 已有 warn。（2026-10-04 短暫開過取消，那段期間排隊中逾時被取消的任務，warn 是 `… timed out while queued; cancelled, nothing written`，永遠不會有 outcome。）任務不管逾時當下開始了沒，背景的讀寫跑完後，它自己的 outcome 仍會用同一個 reqId 寫出，時間軸上排在 `Event processed` 之後。例外：背景 refetch 才發現沒有活動時，`EventNotFoundError` 會被 mutex 吞掉，不會有 `event-not-found` 行（很少見）。
 - **鎖內非預期錯誤**：wrapper 的 `… error` 那行就是結果。
-- **鎖外組狀態卡失敗**：outcome 照常寫出（判斷和寫入都在鎖內完成了），另外有一行 warn `… status card failed; replied with the headline only`，使用者收到的是 headline 純文字。這只在 `buildEventStatusReply` 查請假人姓名丟錯時發生：0 人不查；1 人是直接 GET，失敗就丟錯；2 人以上時反向查詢失敗會先退回逐筆 GET（見 [notion/databases.md](notion/databases.md)），GET 也失敗才會丟錯。這時 `/logs` 會照規則 1 把事件判成「失敗」、標「Notion API 失敗」（見 [logging.md](logging.md)），但寫入其實已經成功，使用者也收到了 headline，要看同一 reqId 的 outcome 和 PATCH 判斷結果。
-- **取鎖前的查詢 throw**（`resolveTarget`／`seasonRepo.findByNameCached`）：沒有 outcome，也不經過 wrapper；handler 自己記一行跟 wrapper 同名的 `… error`（`Registration handler error`／`Leave handler error`），並回「系統錯誤，請稍後再試」。對象查無但 Season 查詢 throw 時，也是回「系統錯誤」，不是「找不到您的帳號」「找不到您的資料」這類查無對象的回覆，因為兩個查詢並行，`Promise.all` 整個 reject。
+- **鎖外組狀態卡失敗**：outcome 照常寫出（判斷和寫入都在鎖內完成了），另外有一行 warn `… status card failed; replied with the headline only`，使用者收到的是 headline 純文字。這只在 `buildEventStatusReply` 查請假人姓名丟錯時發生：姓名是逐筆 GET 人員清單頁面（`findNamesByPageIds()`，間隔 400ms），任一筆失敗就丟錯。這時 `/logs` 會照規則 1 把事件判成「失敗」、標「Notion API 失敗」（見 [logging.md](logging.md)），但寫入其實已經成功，使用者也收到了 headline，要看同一 reqId 的 outcome 和 PATCH 判斷結果。
+- **取鎖前的查詢 throw**（`resolveTarget`／`seasonRepo.findByName`／請假的 `peopleRepo.findPageIdByName`）：沒有 outcome，也不經過 wrapper；handler 自己記一行跟 wrapper 同名的 `… error`（`Registration handler error`／`Leave handler error`），並回「系統錯誤，請稍後再試」。對象查無但 Season 查詢 throw 時，也是回「系統錯誤」，不是「找不到您的帳號」「找不到您的資料」這類查無對象的回覆，因為前兩個查詢並行，`Promise.all` 整個 reject。
 
 報名被拒的四種（`paused`／`full`／`no-registration`／`zero-delta`）是 handler 依 `delta` 和 `isPaused` 推出來的（`registration-handler.ts` 的 `rejectionOutcome()`），因為 `CapacityResult` 只有給使用者看的錯誤文字。**`capacity-calculator.ts` 如果新增拒絕路徑，`rejectionOutcome()` 要一起改**，不然會被歸成 `full` 或 `no-registration`。
 
@@ -275,11 +273,11 @@ outcome 行不是「每個事件恰好一行」，例外有這些：
 | `date`、`seasonName` | `target-not-found` 起 | `getNextSaturday()`、`getSeasonNameForDate()`；`parse-error`、`not-admin` 在這之前就 return |
 | `targetRequest` | 只有 `target-not-found` | 指令要找誰：`self`／`mention`／`name`（`describeTargetRequest()`） |
 | `resolvedVia` | `season-not-found` 起 | `resolveTarget` 怎麼找到對象：`self`、`mention`、`mention-name-fallback`（mention 的 userId 不在 `members`，改用名冊名查）、`name`（電腦版 mention 或 `@名字`） |
-| `isSelfSeasonMember` | 報名鎖內 | 對象的人員清單頁面在不在該季 `報名人`；沒有頁面（`personPageId` 空字串）時為 false。請假不記：過了 `not-season-member` 那關就恆為 true |
+| `isSelfSeasonMember` | 報名鎖內 | 對象在不在該季的 `season_members`。請假不記：過了 `not-season-member` 那關就恆為 true |
 | `courts`、`totalSlots`（報名）／`totalSlotsBefore`（請假）、`guestCountBefore`（報名）／`guestCount`、`absenteeCountBefore`（請假） | 鎖內 | `getEventOccupancy()`，寫入**前**的數字 |
 | `guestCountAfter` | `added`／`removed` | `updatedGuests.length` |
 | `cappedAt` | 只有被截到剩餘名額的 `added` | `CapacityResult.cappedAt`（其他情況是 undefined，不會輸出） |
 | `totalSlotsAfter`、`absenteeCountAfter`、`presentSeasonMembersAfter` | `leave-recorded`／`leave-cancelled` | handler 自己重算的 `newTotalSlots`／`newAbsentees.length`／`newPresentSeasonMembers`（`occupancy` 只有寫入前的數字） |
 | `targetDisplayName` | 只有寫入成功的四種 | 沿用改版前成功摘要就有的欄位，姓名放 info 是 ADR 0005「現況」段待決的 PII，新分支不加 |
 
-**姓名、userId、零打條目只放 debug 明細**（零打條目本身就是姓名，例如 `Alice的朋友 (2)`）。`… outcome detail` 的欄位：`actorUserId`（handler 內的每個分支）、`targetPersonPageId`（找到對象後）、`targetUserId`／`targetName`（`target-not-found`，指令裡帶的 mention userId 和 `@` 後面的文字）、`addedGuests`（`added`，`updatedGuests.slice(寫入前的零打數)`，依賴 calculator 把新條目接在既有條目後面）、`removedGuests`（`removed`）。`event-not-found` 在 wrapper 裡記，拿不到這些，所以沒有明細行。
+**姓名、userId、零打條目只放 debug 明細**（零打條目本身就是姓名，例如 `Alice的朋友 (2)`）。`… outcome detail` 的欄位：`actorUserId`（handler 內的每個分支）、`targetMemberId`（找到對象後）、`targetUserId`／`targetName`（`target-not-found`，指令裡帶的 mention userId 和 `@` 後面的文字）、`addedGuests`（`added`，`updatedGuests.slice(寫入前的零打數)`，依賴 calculator 把新條目接在既有條目後面）、`removedGuests`（`removed`）。`event-not-found` 在 wrapper 裡記，拿不到這些，所以沒有明細行。

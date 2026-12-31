@@ -39,28 +39,33 @@ parseCommand(text)
 
 ```
 src/services/notion/
-├── notion-fetch.ts         ← REST API 底層封裝（notionGet, notionPost, notionPatch, notionGetAllResults）
+├── notion-fetch.ts         ← REST API 底層封裝（notionGet, notionPost, notionPatch）
 ├── property-helpers.ts     ← 讀寫各種 Notion property 型別的 helper
-├── paginated-relation.ts   ← relation/people/rollup 屬性補抓超過 25 筆截斷的完整清單
-├── event-occupancy.ts      ← 彙整單一活動的名額／已報名人數等 occupancy 資訊
-├── people-repository.ts    ← 人員清單
-├── calendar-repository.ts  ← 行事曆
-└── season-repository.ts    ← 季租承租紀錄
+├── event-occupancy.ts      ← 報名／請假寫入路徑的名額計算（活動狀態讀 Notion 行事曆）
+├── people-repository.ts    ← 人員清單（請假用的 page ID 和姓名）
+└── calendar-repository.ts  ← 行事曆
 ```
+
+這一層只剩報名／請假在用（[members.md](members.md#季租身分和請假暫時的做法)）。
 
 （`@notionhq/client` 只被用來 import type，專案沒有 Notion SDK client 實例，一律走上面的 REST API 封裝。）
 
 ## Postgres 資料層
 
-成員（LINE 帳號和名冊）、公告和付款方式已從 Notion 搬到 Postgres（其餘陸續搬移中）。SQL 只寫在 `src/services/db/`（`check-conventions.sh` 會擋）：
+成員（LINE 帳號和名冊）、公告、付款方式、季租、活動和欠費都讀 Postgres（報名／請假的寫入還在 Notion）。SQL 只寫在 `src/services/db/`（`check-conventions.sh` 會擋）：
 
 ```
 src/services/db/
 ├── pool.ts                       ← 連線池、query()；int8 轉 number、date 保持 'YYYY-MM-DD' 字串
 ├── member-repository.ts          ← 成員（docs/members.md）
 ├── announcement-repository.ts    ← 公告內文（解析在 src/services/markdown.ts）
-└── payment-method-repository.ts  ← 付款方式
+├── payment-method-repository.ts  ← 付款方式
+├── season-repository.ts          ← 季租資料和成員名單
+├── activity-repository.ts        ← 單場活動、一季的打球日
+└── transaction-repository.ts     ← 欠費名單
 ```
+
+`src/services/event-occupancy.ts` 把活動和季資料合成名額（`next`、週報、AI 群組近況）。
 
 ## 自動回覆（已移除）
 
@@ -101,7 +106,7 @@ LINE 的 webhook 重送（redelivery）預設關閉，本專案也沒有開啟�
 
 同一個 `request-context.ts` 還提供 `withPurpose(purpose, fn)`，疊加（不是取代）在這個 context 之上，讓 `*-repository.ts` 的函式能幫自己的 Notion API 呼叫和資料庫查詢標上「打的目的」，`/logs` 頁面的處理過程時間軸會用這個欄位把一組 `reqId` 的呼叫鏈顯示成「目的 → method/db」的敘事。設計理由（為什麼疊加、為什麼在 repository 函式內部包而不改簽名、為什麼 Notion API log 要分 info/debug 兩行記）見 [`docs/adr/0005-purpose-context-layered-on-reqid.md`](adr/0005-purpose-context-layered-on-reqid.md)。排程（`weekly-push.ts`/`display-name-update.ts`/`ai-context-refresh.ts`）也各自用 `runWithContext` 包住整次執行，讓每次排程執行有自己專屬的 reqId，見 [`docs/logging.md`](logging.md)。
 
-這個 context 只放請求的後設資料（`reqId`、`quoteToken`、purpose），**不要拿來快取查詢結果**（理由見 [ADR 0009](adr/0009-actor-users-snapshot-non-null-only.md)）。季資料的讀取快取做在 repository 層（[ADR 0020](adr/0020-pre-lock-read-cache.md)）。
+這個 context 只放請求的後設資料（`reqId`、`quoteToken`、purpose），**不要拿來快取查詢結果**（理由見 [ADR 0009](adr/0009-actor-users-snapshot-non-null-only.md)）。
 
 **原因：** Webhook 處理是非同步的，沒有 correlation ID 很難追蹤單一事件的完整日誌；quoteToken 若不使用，使用者在群組裡容易搞不清楚機器人是在回應哪一則訊息。
 

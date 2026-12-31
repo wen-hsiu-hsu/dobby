@@ -1,5 +1,7 @@
 # 跟某場活動有關的季度，用活動日判斷，不用今天
 
+> 後續變更：打球暫停週的週報用不到季資料，沒有季資料也照送「下週停打」（見 [schedulers.md](../schedulers.md)）
+
 報名、請假、名額計算（`getEventOccupancy`，週報與 `@Dobby next` 也共用）操作的是「下週六」那一場活動，季度一律用 `getSeasonNameForDate(活動日)`（`src/utils/date-utils.ts`）決定，**不用** `getCurrentSeasonName()`。
 
 **為什麼**：每季最後一週，「今天」和「下週六」可能分屬不同季度。例如 2026-09-27（週日）報名，下週六是 2026-10-03（Q4），但今天屬於 Q3。用今天判斷會拿 Q3 的季租名單去處理 Q4 的活動，造成：

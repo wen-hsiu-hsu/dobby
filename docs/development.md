@@ -70,7 +70,7 @@ Flex 卡片的圖片在本機開發時一樣讀正式的 GitHub Pages（`src/con
 
 ## 資料庫與後台（Notion 遷移中）
 
-`migration/hetzner` 分支把資料搬到 Postgres，後台是 `admin/` 的 Laravel＋Filament（[ADR 0026](adr/0026-postgres-filament-on-hetzner.md)）。schema 由 `admin/database/migrations/` 管，bot 不改 schema；`db/schema.sql` 是它的 dump，給不裝 PHP 的地方建表用。本機不用裝 PHP 或 psql，全部在 docker 裡跑。bot 的公告和付款方式已經讀這個資料庫（[announcements.md](announcements.md)），其他資料還在 Notion。把 Notion 的資料匯進來並對帳，見 [`scripts/migrate-from-notion/README.md`](../scripts/migrate-from-notion/README.md)。
+`migration/hetzner` 分支把資料搬到 Postgres，後台是 `admin/` 的 Laravel＋Filament（[ADR 0026](adr/0026-postgres-filament-on-hetzner.md)）。schema 由 `admin/database/migrations/` 管，bot 不改 schema；`db/schema.sql` 是它的 dump，給不裝 PHP 的地方建表用。本機不用裝 PHP 或 psql，全部在 docker 裡跑。bot 的成員、公告、付款方式、季租、活動和欠費已經讀這個資料庫（[architecture.md](architecture.md#postgres-資料層)），只有報名／請假還讀寫 Notion。把 Notion 的資料匯進來並對帳，見 [`scripts/migrate-from-notion/README.md`](../scripts/migrate-from-notion/README.md)。
 
 第一次（在 repo 根目錄）：
 
@@ -236,4 +236,4 @@ docker run -p 3000:3000 --env-file .env dobby
 Notion API 限制約 3 req/s。設計 Notion 查詢時注意：
 - 避免不必要的查詢
 - 需要快速回應的路徑使用 cache
-- Notion 連續查詢之間有 400ms delay（`services/notion/reverse-relation-query.ts`）
+- Notion 連續查詢之間有 400ms delay（`services/notion/people-repository.ts`）

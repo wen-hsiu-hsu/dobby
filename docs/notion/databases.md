@@ -1,6 +1,6 @@
 # Notion 資料庫說明
 
-Dobby 讀寫 3 個 Notion 資料庫（行事曆、季租承租紀錄、人員清單，`.env` 的 `NOTION_DB_*`）。USERS 和「所有公告」bot 已不讀，只是匯入來源（見下方）。「收支明細」bot 不查，但 `owe` 用的 `結清` 公式經過它。欄位型別、公式原文、relation 配對見 `schemas/` 的 JSON（產生方式見文末「更新 Schema」）。
+Dobby 只剩報名／請假還讀寫 Notion，用行事曆和人員清單兩個資料庫（`.env` 的 `NOTION_DB_*`）。USERS、季租承租紀錄、收支明細和「所有公告」bot 已不讀，只是匯入來源（見下方；`NOTION_DB_SEASON` 在移除 Notion 之前仍是必填）。欄位型別、公式原文、relation 配對見 `schemas/` 的 JSON（產生方式見文末「更新 Schema」）。
 
 頁面怎麼擺、管理員在哪些視圖看哪些欄位，見文末「頁面樹與視圖」。換掉 Notion 的評估見 [migration-evaluation.md](migration-evaluation.md)。
 
@@ -29,36 +29,34 @@ bot 已不讀寫這個資料庫：LINE 帳號和名冊在 Postgres 的 `members`
 **環境變數：** `NOTION_DB_PEOPLE`
 **Repository：** `src/services/notion/people-repository.ts`
 
-所有球員的名冊。bot 只讀：季租名單、請假人姓名、欠費名單，以及依姓名查 page ID（[members.md](../members.md#季租身分和請假暫時的做法)）。
+所有球員的名冊。bot 只在兩個地方讀：請假時依姓名查 page ID（[members.md](../members.md#季租身分和請假暫時的做法)）、組狀態卡時用 page ID 查請假人姓名（`findNamesByPageIds()`，逐筆 GET、間隔 400ms）。
 
 | 欄位 | 用途 |
 |------|------|
 | `Name` | 球員姓名。匯入成 `members.name`，bot 靠兩邊同名對季租身分 |
-| `報名季度` | Relation，季租承租紀錄 `報名人` 的反向欄位。`findMembersOfSeasons()` 用它一次查回整季成員（見下方） |
-| `📅 行事曆` | Relation，行事曆 `請假人` 的反向欄位。`findAbsenteesOfEvent()` 用它一次查回請假人姓名（見下方） |
-| `結清` | formula，`未繳季租` 是空的就是 true。`@Dobby owe` 篩 `結清` = false 列出欠費名單；管理員首頁的「未繳費名單」也是同一個篩選，兩邊對不上時問題出在資料 |
-| `未繳季租` | formula，`報名季度` 減掉 `已繳季租` 的差集，即「哪幾季還沒繳」。bot 不讀，只透過 `結清` 間接依賴 |
+| `報名季度` | Relation，季租承租紀錄 `報名人` 的反向欄位。bot 不讀 |
+| `📅 行事曆` | Relation，行事曆 `請假人` 的反向欄位。bot 不讀 |
+| `結清` | formula，`未繳季租` 是空的就是 true。管理員首頁的「未繳費名單」用它篩選。bot 不讀，`owe` 查 Postgres（[commands.md](../commands.md#查看欠費名單)） |
+| `未繳季租` | formula，`報名季度` 減掉 `已繳季租` 的差集，即「哪幾季還沒繳」。bot 不讀 |
 | `已繳季租` | rollup，`付款` → 收支明細的 `子項｜季租繳費`（show_original） |
 | `付款` | Relation，收支明細 `付款｜人` 的反向欄位。不出現在任何視圖，純粹給 `已繳季租` 用 |
 | `USER` | Relation，USERS `Registered name` 的反向欄位。bot 不讀 |
 
-`結清` 的依賴鏈：`結清` ← `未繳季租` ← `報名季度` ＋ `已繳季租` ← `付款` → 收支明細 `子項｜季租繳費` → 季租承租紀錄。管理員記帳時沒填 `付款｜人` 或 `子項｜季租繳費`，這個人就會一直出現在 `owe` 名單。
-
-**整季名單、請假人姓名用反向 relation 一次查回，不逐筆 GET。** Notion query 沒辦法依 page ID 篩選，所以 `participants`／`news`／`season` 要拿整季成員或打球日時，是從另一端反查：People 篩 `報名季度` contains 季度（`people-repository.ts` 的 `findMembersOfSeasons()`），行事曆篩 `季度` contains 季度（`calendar-repository.ts` 的 `findPlayDatesOfSeason()`）。名單以季租紀錄的 `報名人`／`打球日` 為準，query 結果只是批次取回的手段：照 relation 順序重排、多的丟掉、漏的逐筆 GET 補上並記 warn（`reverse-relation-query.ts`）。報名／請假回覆卡和週報的請假人姓名也是同一招：2 人以上時 People 篩 `📅 行事曆` contains 活動（`findAbsenteesOfEvent()`），名單以行事曆的 `請假人` 為準。⚠️ 這依賴三組 relation 維持雙向配對。若在 Notion 把 `報名人`／`打球日`／`請假人` 改成單向，或改名、刪掉反向欄位 `報名季度`／`季度`／`📅 行事曆`，query 會因為欄位不存在而失敗：`participants`／`news`／`season` 會直接回「系統錯誤」；請假人姓名則會退回逐筆 GET 並記 warn（`Absentee reverse-relation lookup failed; falling back to per-page GETs`），使用者照常收到正確的回覆，只是變慢；但 `/logs` 會把那個事件標成「失敗」，因為 query 那一步記了 `Notion API error`（判定規則見 `docs/logging.md`「狀態判定」）。改名的話要同步改這三個函式的 filter。
+`結清` 的依賴鏈：`結清` ← `未繳季租` ← `報名季度` ＋ `已繳季租` ← `付款` → 收支明細 `子項｜季租繳費` → 季租承租紀錄。
 
 ---
 
 ## 季租承租紀錄（Season Rental Record）
 
 **環境變數：** `NOTION_DB_SEASON`
-**Repository：** `src/services/notion/season-repository.ts`
+**Repository：** 無。只有匯入腳本讀；bot 讀 Postgres 的 `seasons`、`season_members`（`src/services/db/season-repository.ts`）。下表的指令用途是匯入後的對應
 
 每季（如 2025-Q1）的承租合約資料。
 
 | 欄位 | 用途 |
 |------|------|
-| `季租時段` | 季度名稱，如 `2025-Q1`（`findByName()` 用此欄位查詢當季） |
-| `報名人` | Relation，關聯至「人員清單」（雙向，對應人員清單的 `報名季度`），定義該季的固定成員。⚠️ Notion 對 relation 屬性一律只回傳前 25 筆，超過的部分由 `src/services/notion/paginated-relation.ts` 的 `getFullRelation` 自動補齊（讀到剛好 25 筆才多打一次分頁查詢），不要繞過它直接用 `property-helpers.ts` 的 `getRelation` 讀這個欄位 |
+| `季租時段` | 季度名稱，如 `2025-Q1` |
+| `報名人` | Relation，關聯至「人員清單」（雙向，對應人員清單的 `報名季度`），定義該季的固定成員 |
 | `場地數` | 本季**預設**場地數，用於容量計算；行事曆當週有填 `場地數` 時以行事曆為準（見下方「行事曆」）。`news` 指令 `{COURT_COUNT}` 固定顯示這個季預設值 |
 | `零打費用` | 當季零打（單次）價格 |
 | `地點` | 打球地點，`news` 指令 `{LOCATION}` |
@@ -67,14 +65,14 @@ bot 已不讀寫這個資料庫：LINE 帳號和名冊在 Postgres 的 `members`
 | `季打退費` | 管理員在**季末**手填，這一季每人退多少。`season` 指令產生**下一季**公告時讀它（`{REFUND_PRICE}`），缺值時報錯 |
 | `結餘` | 管理員在**季末**手填。`season` 指令產生**下一季**公告時讀它（`{BALANCE}`），缺值時報錯 |
 | `每人平均場租`、`每人平均場租（特殊狀況）` | 程式已不讀（2026-10-01 起 `{PRICE_PER_PERSON_FOR_SEASON}` 改讀 `每人實際收費`）。前者只出現在全欄位寬表，後者不在任何視圖 |
-| `場租總金額` | formula，本季場租總額，`news` 指令 `{TOTAL_PRICE}` |
+| `場租總金額` | formula，本季場租總額。匯入不讀；bot 和後台用 場地數 × 租借次數 × 定價 × 2 自己算，`news` 指令 `{TOTAL_PRICE}` |
 | `每場/小時 定價` | 場地每小時定價，`season` 指令 `{COURT_PRICE}` |
-| `打球日` | Relation，關聯至「行事曆」（雙向，對應行事曆的 `季度`），本季所有打球日，`news` 指令 `{LIST_ALL_DATES}`／`season` 指令 `{PLAY_DATES}`（程式會跳過 `類型=打球暫停` 的那幾天） |
+| `打球日` | Relation，關聯至「行事曆」（雙向，對應行事曆的 `季度`）。匯入不讀；一季的打球日看活動的季（來自行事曆的 `季度`），`news` 指令 `{LIST_ALL_DATES}`／`season` 指令 `{PLAY_DATES}` 不列打球暫停的日期 |
 | `報名人數` | formula，`報名人` 的數量。bot 不讀，但管理員的「收費」視圖會看，也餵 `每人平均場租` |
 | `公告` | Relation，關聯至「所有公告」（雙向，對應所有公告的 `季度`）。bot 不讀，手動 |
 | `備註`、`合約` | 手動（rich_text、files），bot 不讀 |
 
-`findByName(季度名稱)` 依季度名稱查詢。跟某場活動有關的查詢（報名、請假、名額計算、週報、`next`）用 `getSeasonNameForDate(活動日)`；`participants`／`news` 講「這一季」，用 `getCurrentSeasonName()`。不能混用，見 [ADR 0008](../adr/0008-season-derived-from-event-date.md)。`season-repository.ts` 只有 `findByName`，沒有 `findAll()`——不要為了拿當季資料另外查全部再取第一筆。
+`findByName(季度名稱)` 依季度名稱查詢。跟某場活動有關的查詢（報名、請假、名額計算、週報、`next`）用 `getSeasonNameForDate(活動日)`；`participants`／`news` 講「這一季」，用 `getCurrentSeasonName()`。不能混用，見 [ADR 0008](../adr/0008-season-derived-from-event-date.md)。
 
 ---
 
@@ -88,13 +86,13 @@ bot 已不讀寫這個資料庫：LINE 帳號和名冊在 Postgres 的 `members`
 | 欄位 | 用途 |
 |------|------|
 | `時間` | 活動日期（通常是週六），報名系統以此欄位查詢當週活動。⚠️ 不要跟 `名稱`（title 欄位，內容通常也是日期字串）搞混，查詢用的是 `時間` |
-| `請假人` | Relation，關聯至「人員清單」（雙向，對應人員清單的 `📅 行事曆`），記錄本週請假的季租球員。⚠️ 同樣受 25 筆截斷限制，且 `updateAbsentees` 是整包覆寫（非增量 patch）——若讀取時沒有透過 `getFullRelation` 補齊完整清單就整包寫回，會把第 26 筆以後的請假紀錄永久刪除。唯一安全的來源是 `calendar-repository.ts` 的 `pageToEvent()`，不要用其他管道拼湊這個陣列 |
+| `請假人` | Relation，關聯至「人員清單」（雙向，對應人員清單的 `📅 行事曆`），記錄本週請假的季租球員。⚠️ `updateAbsentees` 是整包覆寫（非增量 patch），而 Notion 頁面上的 relation 只給前 25 筆：讀到 25 筆以上時 `pageToEvent()` 直接丟錯（使用者收到「系統錯誤」），不拿可能被截斷的清單寫回去。不要用其他管道拼湊這個陣列 |
 | `零打` | Multi-select，記錄本週補位名單（guest 名稱字串）。⚠️ multi_select 的選項用名稱去重，陣列裡出現重複字串會被 Notion 靜默合併成一筆、無聲遺失資料，寫入前必須確保完整清單裡沒有重複字串，見 `docs/adr/0004-guest-name-must-be-globally-unique.md` |
-| `類型` | 若為「打球暫停」，這週當成不打球：`+N` 被拒、`假`／`銷假` 不寫入（[registration.md](../registration.md#請假邏輯)）、週日推播只送「下週停打」（[schedulers.md](../schedulers.md)）、`news`／`season` 的日期列表不列（[commands.md](../commands.md)） |
+| `類型` | 若為「打球暫停」，這週當成不打球：`+N` 被拒、`假`／`銷假` 不寫入（[registration.md](../registration.md#請假邏輯)）。週報、`next`、公告日期看的是 Postgres 的 `activities.type` |
 | `名稱` | title，內容通常是日期字串。bot 不讀，但這是管理員看月曆視圖的主欄位 |
 | `詳細內容` | 手動備註，bot 不讀；月曆視圖會顯示 |
-| `季度` | Relation，季租承租紀錄 `打球日` 的反向欄位（每頁限 1 季）。`findPlayDatesOfSeason()` 用它反查本季打球日（見「人員清單」小節） |
-| `場地數` | 本週場地數，**優先於**季租承租紀錄的預設場地數，留空則用季預設（`capacity-calculator.ts` 的 `resolveCourts()`）。報名擋名額、請假／銷假回覆、週報與 `next` 全部走同一個 `resolveCourts()`，不要在別處直接讀 `season.courts` 算名額（理由見 [ADR 0007](../adr/0007-calendar-courts-fallback-in-one-place.md)）。只接受正整數，0／負數／小數視為未填並記 warn log——本週不打請用 `類型`=「打球暫停」。⚠️ 若換季時是批次複製舊頁面，舊值會一起帶過來，若新一季季預設改了，記得一併改這欄或清空，否則會靜默沿用舊值（週報的「場地：N 面（本週調整）」可幫忙發現） |
+| `季度` | Relation，季租承租紀錄 `打球日` 的反向欄位（每頁限 1 季）。匯入腳本用它決定活動的季 |
+| `場地數` | 本週場地數，**優先於**季租承租紀錄的預設場地數，留空則用季預設（`capacity-calculator.ts` 的 `resolveCourts()`）。報名擋名額、請假／銷假回覆（讀這個欄位）、週報與 `next`（讀 Postgres 的 `activities.courts`）全部走同一個 `resolveCourts()`，不要在別處直接讀 `season.courts` 算名額（理由見 [ADR 0007](../adr/0007-calendar-courts-fallback-in-one-place.md)）。只接受正整數，0／負數／小數視為未填——本週不打請用 `類型`=「打球暫停」。⚠️ 若換季時是批次複製舊頁面，舊值會一起帶過來，若新一季季預設改了，記得一併改這欄或清空，否則會靜默沿用舊值（週報的「場地：N 面（本週調整）」可幫忙發現） |
 
 `零打` 欄位的命名規則見 [registration.md](../registration.md#guest-命名規則)。
 
