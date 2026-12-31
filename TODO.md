@@ -12,6 +12,7 @@
 >
 > **Flex 卡共通檢查**（下面每個 Flex 項目都要看，各項只列額外重點）：iOS、Android、電腦版各看一次；標題照片與徽章／按鈕圖示正常顯示；按鈕送出的指令文字正確、bot 有照該指令回覆；推播通知和 `/logs` 顯示的是 altText 純文字（不是卡片 JSON 或空白）。所用圖示 2026-10-05 已確認 `https://wen-hsiu-hsu.github.io/dobby/flex/` 全部回 200。
 
+- [ ] 後台（`migration/hetzner`）的零打、請假名單跟 `@Dobby` 回覆一致：要等 bot 改讀 Postgres（計畫的 P5／P6）才能對照，現在 bot 還是讀 Notion。真手機操作已在 2026-12-31 測過
 - [ ] 全形 `＋`/`－` 符號 —— 程式碼已支援（`normalizeFullWidth()`），實際傳一次 `@Dobby ＋1` 驗證即可，不用改 code
 - [ ] 第一次正式 `display-name-update`（2026-09-28 週一 04:00）—— 到 `/logs` 排程分頁確認有跑完、更新筆數合理。USERS `groups` 殘留測試群組 ID 造成的 404 是預期的（見 `docs/overview.md`「從 n8n 遷移」）；2026-09-29 已清掉無關群組 ID，之後應少很多
 - [ ] 進鎖前讀取快取（[ADR 0020](docs/adr/0020-pre-lock-read-cache.md)）部署後，到 `/logs` 確認：
