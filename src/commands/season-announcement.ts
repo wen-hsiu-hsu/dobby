@@ -32,7 +32,6 @@ const NEWS_PLACEHOLDER = '{NEW_SEASON_NEWS}';
 // LINE reply 一次最多允許 5 則訊息
 const LINE_REPLY_MESSAGE_LIMIT = 5;
 
-/** 連了 LINE 帳號的用 LINE 顯示名才 @ 得到，其他退回名冊名。 */
 function mentionFor({ memberId, name, lineName }: SeasonMember): string {
   if (lineName) return `@${lineName}`;
   logger.warn({ memberId, rosterName: name }, '成員沒有連結 LINE 帳號，改用名冊名');

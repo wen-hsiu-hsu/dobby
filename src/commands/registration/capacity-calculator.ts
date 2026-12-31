@@ -1,4 +1,5 @@
 import { logger } from '../../utils/logger.js';
+import { guestPrefix } from '../../utils/guest-name.js';
 
 export interface CalendarEventData {
   pageId: string;
@@ -10,7 +11,7 @@ export interface CalendarEventData {
 }
 
 export interface SeasonData {
-  members: readonly unknown[]; // 季租成員，只看人數
+  members: readonly unknown[];
   courts: number;        // 場地數
 }
 
@@ -133,7 +134,7 @@ export function calculateAddCapacity(
   // name: two guests with the exact same string collapse into a single option
   // server-side, silently discarding one of the registrations even though this code
   // believed it wrote two.
-  const prefix = isSelfSeasonMember ? `${targetName}的朋友` : targetName;
+  const prefix = guestPrefix(targetName, isSelfSeasonMember);
   // Season member's friends: "{Name}的朋友" or "{Name}的朋友 (2)", etc.
   // Non-season members: "{Name}" or "{Name} (2)", etc.
   const startIndex = findMaxExistingIndex(event.guests, prefix);
@@ -176,7 +177,7 @@ export function calculateRemoveCapacity(
   delta: number,
   isSelfSeasonMember: boolean
 ): CapacityResult {
-  const prefix = isSelfSeasonMember ? `${targetName}的朋友` : targetName;
+  const prefix = guestPrefix(targetName, isSelfSeasonMember);
   // Match the prefix exactly, or the prefix followed by the numbering suffix that
   // calculateAddCapacity actually produces ("{prefix} (2)", etc). A plain startsWith
   // would also match unrelated names that merely share this name as a string prefix

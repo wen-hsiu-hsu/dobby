@@ -93,7 +93,6 @@ export async function handleLeave(
   }
 
   // 行事曆的 `請假人` 還在 Notion，比對和寫入要用人員清單的 page ID，名冊名是唯一的對應。
-  // 跟上面的查詢一樣，這時還沒寫任何東西，失敗可以請使用者重試。
   let personPageId: string | null;
   try {
     personPageId = resolved.rosterName ? await peopleRepo.findPageIdByName(resolved.rosterName) : null;

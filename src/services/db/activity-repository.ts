@@ -1,18 +1,17 @@
 import type { Activity } from '../../types/models.js';
 import { getSeasonNameForDate } from '../../utils/date-utils.js';
+import { guestPrefix } from '../../utils/guest-name.js';
 import { withPurpose } from '../../utils/request-context.js';
 import { query } from './pool.js';
 
 interface GuestRow {
-  /** 代報人的顯示名 */
   host: string;
   seq: number;
   hostIsSeasonMember: boolean;
 }
 
-/** 零打顯示名不存在資料庫，讀的時候組（docs/registration.md「Guest 命名規則」）。 */
 function guestName({ host, seq, hostIsSeasonMember }: GuestRow): string {
-  const prefix = hostIsSeasonMember ? `${host}的朋友` : host;
+  const prefix = guestPrefix(host, hostIsSeasonMember);
   return seq === 1 ? prefix : `${prefix} (${seq})`;
 }
 

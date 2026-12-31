@@ -27,8 +27,7 @@ async function doSendWeeklyPush(): Promise<void> {
     }
 
     const nextSaturday = formatDate(getNextSaturday());
-    // 暫停週只送一句話，不送 `@Dobby next` 那張暫停卡（ADR 0011 的後續變更）。這句話用不到季資料，
-    // 那一季還沒建也要送得出去。
+    // 暫停週只送一句話，不送 `@Dobby next` 那張暫停卡（ADR 0011 的後續變更）。
     const isPaused = (await activityRepo.findByDate(nextSaturday))?.isPaused ?? false;
     const occupancy = isPaused ? null : await getEventOccupancy(nextSaturday);
     if (!isPaused && !occupancy) {

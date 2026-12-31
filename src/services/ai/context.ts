@@ -1,5 +1,5 @@
 // What Dobby knows beyond the chat. Schedulers write it (schedulers/ai-context-refresh.ts), and a
-// summon only reads it, so answering never waits on the database or the holiday API.
+// summon only reads it, so the group status adds no query or holiday API call to answering.
 import { formatDate, formatTaipeiDate } from '../../utils/date-utils.js';
 import type { EventOccupancy } from '../event-occupancy.js';
 import type { Holiday } from './holidays.js';
