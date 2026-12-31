@@ -270,7 +270,7 @@ CREATE TABLE public.seasons (
     default_courts smallint NOT NULL,
     guest_fee integer NOT NULL,
     location text NOT NULL,
-    rental_count integer NOT NULL,
+    rental_count numeric(4,1) NOT NULL,
     court_hourly_price integer NOT NULL,
     price_per_person integer,
     refund_per_person integer,
@@ -313,7 +313,7 @@ CREATE TABLE public.transactions (
     season_id bigint,
     note text,
     CONSTRAINT transactions_category_check CHECK ((category = ANY (ARRAY['雜項'::text, '贊助'::text, '零打'::text, '季租繳費'::text, '設備/耗材'::text, '場地費'::text, '退款'::text]))),
-    CONSTRAINT transactions_season_id_check CHECK (((season_id IS NULL) OR (category = '季租繳費'::text)))
+    CONSTRAINT transactions_season_id_check CHECK (((season_id IS NULL) OR (category = ANY (ARRAY['季租繳費'::text, '場地費'::text]))))
 );
 
 
