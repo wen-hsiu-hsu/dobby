@@ -8,6 +8,7 @@ use App\Filament\Resources\Members\Pages\ListMembers;
 use App\Models\Member;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -100,5 +101,59 @@ class MemberPagesTest extends TestCase
 
         $this->assertNull(Member::find($account->id));
         $this->assertSame('U1', Member::findOrFail($roster->id)->line_user_id);
+    }
+
+    public function test_after_merging_the_page_points_at_the_target_so_late_requests_do_not_404(): void
+    {
+        $account = $this->member(null, ['line_user_id' => 'U1', 'line_display_name' => 'LINE 暱稱']);
+        $roster = $this->member('球友甲');
+
+        $page = Livewire::test(EditMember::class, ['record' => $account->id])
+            ->callAction('merge', data: ['target_id' => $roster->id]);
+
+        $this->assertSame($roster->id, $page->instance()->getRecord()->getKey());
+    }
+
+    public function test_saving_a_page_opened_before_a_merge_is_refused_instead_of_overwriting_it(): void
+    {
+        $target = $this->member('球友甲');
+        $admin = $this->member(null, ['line_user_id' => 'U1', 'line_display_name' => '阿甲', 'is_admin' => true]);
+        // 測試整段在一個交易裡，now() 不會變；先放舊值，合併寫入的 now() 才會不同
+        DB::table('members')->where('id', $target->id)->update(['updated_at' => '2020-01-01 00:00:00+00']);
+        $stale = Livewire::test(EditMember::class, ['record' => $target->id]);
+
+        $admin->mergeInto($target);
+
+        $stale->fillForm(['name' => '球友甲', 'is_admin' => false])->call('save');
+
+        $saved = Member::findOrFail($target->id);
+        $this->assertTrue($saved->is_admin);
+        $this->assertSame('U1', $saved->line_user_id);
+        $stale->assertNotified('這位成員剛被改過');
+    }
+
+    public function test_the_same_page_can_be_saved_twice(): void
+    {
+        $member = $this->member('球友甲', ['line_user_id' => 'U1']);
+        $page = Livewire::test(EditMember::class, ['record' => $member->id]);
+
+        $page->fillForm(['is_admin' => true])->call('save')->assertHasNoFormErrors();
+        $this->travel(1)->minutes();
+        $page->fillForm(['is_admin' => false])->call('save')->assertHasNoFormErrors();
+
+        $this->assertFalse(Member::findOrFail($member->id)->is_admin);
+    }
+
+    public function test_merging_an_admin_says_the_target_becomes_an_admin(): void
+    {
+        $admin = $this->member(null, ['line_user_id' => 'U1', 'line_display_name' => '阿甲', 'is_admin' => true]);
+        $plain = $this->member(null, ['line_user_id' => 'U2', 'line_display_name' => '阿乙']);
+
+        $description = fn (Member $member): string => (string) Livewire::test(EditMember::class, ['record' => $member->id])
+            ->mountAction('merge')
+            ->instance()->getMountedAction()->getModalDescription();
+
+        $this->assertStringContainsString('合併後你選的成員也會變成管理員', $description($admin));
+        $this->assertStringNotContainsString('管理員', $description($plain));
     }
 }

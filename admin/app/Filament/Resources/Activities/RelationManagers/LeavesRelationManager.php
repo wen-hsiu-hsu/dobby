@@ -57,7 +57,12 @@ class LeavesRelationManager extends RelationManager
                     ->visible(fn (): bool => ! $this->getOwnerRecord()->isPaused()),
             ])
             ->recordActions([
-                DeleteAction::make()->label('銷假'),
+                DeleteAction::make()
+                    ->label('銷假')
+                    ->modalHeading(fn (Leave $record): string => "幫「{$record->member->displayName()}」銷假？")
+                    ->modalDescription('只取消這一場的請假，不會刪掉成員。')
+                    ->modalSubmitActionLabel('銷假')
+                    ->successNotificationTitle('已銷假'),
             ]);
     }
 }

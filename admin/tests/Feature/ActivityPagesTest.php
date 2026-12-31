@@ -193,4 +193,22 @@ class ActivityPagesTest extends TestCase
         $this->assertDatabaseCount('leaves', 1);
         $this->assertDatabaseHas('leaves', ['activity_id' => $activity->id, 'member_id' => $member->id]);
     }
+
+    public function test_cancelling_a_leave_asks_about_the_leave_not_deleting_the_member(): void
+    {
+        $member = $this->member('球友甲');
+        $this->season('2027-Q1', $member);
+        $activity = $this->activity('2027-01-02');
+        $leave = $activity->leaves()->create(['member_id' => $member->id]);
+
+        $page = Livewire::test(LeavesRelationManager::class, ['ownerRecord' => $activity, 'pageClass' => EditActivity::class])
+            ->mountTableAction(DeleteAction::class, $leave);
+        $action = $page->instance()->getMountedAction();
+        $this->assertSame('幫「球友甲」銷假？', (string) $action->getModalHeading());
+        $this->assertStringNotContainsString('刪除', (string) $action->getModalHeading());
+        $page->callMountedTableAction();
+
+        $this->assertDatabaseCount('leaves', 0);
+        $this->assertDatabaseHas('members', ['id' => $member->id]);
+    }
 }
