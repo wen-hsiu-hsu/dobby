@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import type { messagingApi } from '@line/bot-sdk';
 import { pushMessage } from '../services/line/push-service.js';
+import * as activityRepo from '../services/db/activity-repository.js';
 import { getEventOccupancy } from '../services/event-occupancy.js';
 import { buildWeeklyStatusReply } from '../commands/weekly-status-message.js';
 import { env } from '../config/env.js';
@@ -26,16 +27,18 @@ async function doSendWeeklyPush(): Promise<void> {
     }
 
     const nextSaturday = formatDate(getNextSaturday());
-    const occupancy = await getEventOccupancy(nextSaturday);
-    if (!occupancy) {
+    // 暫停週只送一句話，不送 `@Dobby next` 那張暫停卡（ADR 0011 的後續變更）。這句話用不到季資料，
+    // 那一季還沒建也要送得出去。
+    const isPaused = (await activityRepo.findByDate(nextSaturday))?.isPaused ?? false;
+    const occupancy = isPaused ? null : await getEventOccupancy(nextSaturday);
+    if (!isPaused && !occupancy) {
       logger.error({ nextSaturday }, 'Weekly push aborted: no calendar/season data for date');
       return;
     }
 
-    // 暫停週只送一句話，不送 `@Dobby next` 那張暫停卡（ADR 0011 的後續變更）
-    const messages: messagingApi.Message[] = occupancy.event.isPaused
-      ? [{ type: 'text', text: '下週停打' }]
-      : [buildWeeklyStatusReply(occupancy, nextSaturday)];
+    const messages: messagingApi.Message[] = occupancy
+      ? [buildWeeklyStatusReply(occupancy, nextSaturday)]
+      : [{ type: 'text', text: '下週停打' }];
 
     let succeeded = 0;
     let failed = 0;

@@ -117,6 +117,16 @@ describe('sendWeeklyPush', () => {
     );
   });
 
+  it('still pushes「下週停打」for a paused week whose season has not been created yet', async () => {
+    findByDateMock.mockResolvedValue(makeActivity({ isPaused: true }));
+    findByNameMock.mockResolvedValue(null);
+
+    await sendWeeklyPush();
+
+    expect(pushMessageMock).toHaveBeenCalledWith('group-test-1', [{ type: 'text', text: '下週停打' }]);
+    expect(loggerErrorMock).not.toHaveBeenCalled();
+  });
+
   it('pushes a flex status card, not a plain-text message', async () => {
     await sendWeeklyPush();
 
