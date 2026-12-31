@@ -44,8 +44,8 @@ export interface ActivityRow {
 export interface TransactionRow {
   occurredOn: string;
   category: string;
-  income: number;
-  expense: number;
+  /** 正的是收入，負的是支出。 */
+  amount: number;
   member: number | null;
   payerText: string | null;
   season: number | null;
@@ -473,11 +473,13 @@ export function transform(snapshot: Snapshot, guestMap: GuestMap, today: string)
       block('季租繳費、場地費以外的項目填了子項｜季租繳費', what);
     }
     if (page.title) warn('收支明細的 `-` 欄有內容（不搬）', `${what}：「${page.title}」`);
+    const income = integer(page.income ?? 0, `收支 ${what}`);
+    const expense = integer(page.expense ?? 0, `收支 ${what}`);
+    if (income !== 0 && expense !== 0) warn('收支明細收入、支出都有值（金額記兩者的差）', what);
     transactions.push({
       occurredOn,
       category: page.category ?? '',
-      income: integer(page.income ?? 0, `收支 ${what}`),
-      expense: integer(page.expense ?? 0, `收支 ${what}`),
+      amount: income - expense,
       member: payers[0] ?? null,
       payerText: page.payerText || null,
       season,

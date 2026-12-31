@@ -35,19 +35,19 @@ FROM (VALUES
 JOIN seasons s ON s.name = e.season
 JOIN members m ON COALESCE(m.name, m.line_display_name) = e.who;
 
-INSERT INTO transactions (occurred_on, category, income, expense, member_id, payer_text, season_id)
-SELECT DATE '2027-01-03', t.category, t.income, t.expense, m.id, t.payer_text, s.id
+INSERT INTO transactions (occurred_on, category, amount, member_id, payer_text, season_id)
+SELECT DATE '2027-01-03', t.category, t.amount, m.id, t.payer_text, s.id
 FROM (VALUES
-    ('季租繳費', 2600, 0, '球友甲', NULL, '2026-Q4'),
-    ('季租繳費', 2600, 0, '球友乙', NULL, '2026-Q4'),
-    ('季租繳費', 2600, 0, '球友乙', NULL, '2027-Q1'),
-    ('零打', 190, 0, '球友丙', NULL, NULL),
-    ('季租繳費', 2600, 0, '球友丁', NULL, '2026-Q4'),
-    ('場地費', 0, 10000, '球友戊', NULL, '2027-Q1'),
-    ('季租繳費', 2600, 0, '球友己', NULL, NULL),
-    ('季租繳費', 2600, 0, NULL, '球友庚', '2027-Q1'),
-    ('季租繳費', 2600, 0, '球友辛', NULL, '2027-Q1'),
-    ('退款', 0, 190, '球友辛', NULL, NULL)
-) AS t (category, income, expense, who, payer_text, season)
+    ('季租繳費', 2600, '球友甲', NULL, '2026-Q4'),
+    ('季租繳費', 2600, '球友乙', NULL, '2026-Q4'),
+    ('季租繳費', 2600, '球友乙', NULL, '2027-Q1'),
+    ('零打', 190, '球友丙', NULL, NULL),
+    ('季租繳費', 2600, '球友丁', NULL, '2026-Q4'),
+    ('場地費', -10000, '球友戊', NULL, '2027-Q1'),
+    ('季租繳費', 2600, '球友己', NULL, NULL),
+    ('季租繳費', 2600, NULL, '球友庚', '2027-Q1'),
+    ('季租繳費', 2600, '球友辛', NULL, '2027-Q1'),
+    ('退款', -190, '球友辛', NULL, NULL)
+) AS t (category, amount, who, payer_text, season)
 LEFT JOIN members m ON COALESCE(m.name, m.line_display_name) = t.who
 LEFT JOIN seasons s ON s.name = t.season;

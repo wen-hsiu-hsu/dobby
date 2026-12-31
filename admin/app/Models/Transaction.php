@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['occurred_on', 'category', 'income', 'expense', 'member_id', 'payer_text', 'season_id', 'note'])]
+#[Fillable(['occurred_on', 'category', 'amount', 'member_id', 'payer_text', 'season_id', 'note'])]
 class Transaction extends Model
 {
     public const SEASON_FEE = '季租繳費';
@@ -29,12 +29,6 @@ class Transaction extends Model
         });
     }
 
-    /** Notion 的「金額」公式。 */
-    public function amount(): int
-    {
-        return $this->income - $this->expense;
-    }
-
     /** Notion 的「付款 - 人 / 明細」公式：有付款人用付款人，沒有才用付款明細。 */
     public function payerLabel(): ?string
     {
@@ -55,8 +49,7 @@ class Transaction extends Model
     {
         return [
             'occurred_on' => 'date:Y-m-d',
-            'income' => 'integer',
-            'expense' => 'integer',
+            'amount' => 'integer',
             'member_id' => 'integer',
             'season_id' => 'integer',
         ];

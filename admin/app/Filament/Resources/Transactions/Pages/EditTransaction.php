@@ -17,7 +17,7 @@ class EditTransaction extends EditRecord
 
     protected function guardedColumns(): array
     {
-        return ['occurred_on', 'category', 'income', 'expense', 'member_id', 'payer_text', 'season_id', 'note'];
+        return ['occurred_on', 'category', 'amount', 'member_id', 'payer_text', 'season_id', 'note'];
     }
 
     protected function getHeaderActions(): array

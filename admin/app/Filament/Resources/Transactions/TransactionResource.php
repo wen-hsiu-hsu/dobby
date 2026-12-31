@@ -51,12 +51,20 @@ class TransactionResource extends Resource
                     ->required()
                     ->live()
                     ->columnSpanFull(),
-                // 有付款人和季度的季租繳費會讓那個人離開未繳名單，收入是 0 也一樣，所以至少要 1。
+                // 有付款人和季度的季租繳費會讓那個人離開未繳名單，金額是 0 也一樣，所以至少要 1。
                 // 補齊匯入舊資料的付款人或季度時也適用
-                self::amountInput('income', '收入')
+                TextInput::make('amount')
+                    ->label('金額')
+                    ->helperText('收入填正數，支出填負數（例如 -500）。')
+                    ->placeholder('0')
+                    ->integer()
+                    // 手機的數字鍵盤沒有負號，所以不指定 inputmode
+                    ->inputMode(null)
                     ->required(self::countsAsPaid(...))
-                    ->minValue(fn (Get $get): int => self::countsAsPaid($get) ? 1 : 0),
-                self::amountInput('expense', '支出'),
+                    ->minValue(fn (Get $get): int => self::countsAsPaid($get) ? 1 : -99999999)
+                    ->maxValue(99999999)
+                    ->dehydrateStateUsing(fn ($state): int => (int) $state)
+                    ->columnSpanFull(),
                 Select::make('member_id')
                     ->label('付款人')
                     ->options(fn (): array => Member::options())
@@ -111,7 +119,6 @@ class TransactionResource extends Resource
                         ->orWhereLike('note', "%{$search}%")),
                 TextColumn::make('amount')
                     ->label('金額')
-                    ->state(fn (Transaction $record): int => $record->amount())
                     ->formatStateUsing(fn (int $state): string => ($state > 0 ? '+' : '').number_format($state))
                     ->color(fn (int $state): string => $state < 0 ? 'danger' : 'success'),
             ])
@@ -131,17 +138,6 @@ class TransactionResource extends Resource
             'create' => CreateTransaction::route('/create'),
             'edit' => EditTransaction::route('/{record}/edit'),
         ];
-    }
-
-    private static function amountInput(string $name, string $label): TextInput
-    {
-        return TextInput::make($name)
-            ->label($label)
-            ->placeholder('0')
-            ->integer()
-            ->minValue(0)
-            ->maxValue(99999999)
-            ->dehydrateStateUsing(fn ($state): int => (int) $state);
     }
 
     /**

@@ -26,7 +26,7 @@ class MergeMembersTest extends TestCase
         $season = $this->season('2027-Q1', $account);
         DB::table('leaves')->insert(['activity_id' => $activity->id, 'member_id' => $account->id]);
         DB::table('guests')->insert(['activity_id' => $activity->id, 'member_id' => $account->id, 'seq' => 1]);
-        DB::table('transactions')->insert(['occurred_on' => '2027-01-01', 'category' => '季租繳費', 'income' => 100,
+        DB::table('transactions')->insert(['occurred_on' => '2027-01-01', 'category' => '季租繳費', 'amount' => 100,
             'member_id' => $account->id, 'season_id' => $season->id]);
 
         $account->mergeInto($roster);

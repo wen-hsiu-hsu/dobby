@@ -7,6 +7,7 @@ use App\Filament\Resources\Transactions\Pages\EditTransaction;
 use App\Filament\Resources\Transactions\Pages\ListTransactions;
 use App\Models\Transaction;
 use App\Models\User;
+use Filament\Forms\Components\TextInput;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -26,17 +27,17 @@ class TransactionPagesTest extends TestCase
 
     private function transaction(string $category, array $attributes = []): Transaction
     {
-        return Transaction::create(['occurred_on' => '2027-01-02', 'category' => $category, 'income' => 0, 'expense' => 0, ...$attributes]);
+        return Transaction::create(['occurred_on' => '2027-01-02', 'category' => $category, 'amount' => 0, ...$attributes]);
     }
 
     public function test_the_list_shows_amount_and_payer_or_detail_newest_first(): void
     {
         $member = $this->member('球友甲');
         $season = $this->season('2027-Q1', $member);
-        $fee = $this->transaction('季租繳費', ['income' => 2600, 'member_id' => $member->id, 'season_id' => $season->id]);
+        $fee = $this->transaction('季租繳費', ['amount' => 2600, 'member_id' => $member->id, 'season_id' => $season->id]);
         // 有付款人就用付款人，付款明細不顯示在那一格
-        $both = $this->transaction('零打', ['occurred_on' => '2027-01-09', 'income' => 190, 'member_id' => $member->id, 'payer_text' => '現金']);
-        $court = $this->transaction('場地費', ['occurred_on' => '2026-12-01', 'expense' => 10400, 'payer_text' => '示範球館']);
+        $both = $this->transaction('零打', ['occurred_on' => '2027-01-09', 'amount' => 190, 'member_id' => $member->id, 'payer_text' => '現金']);
+        $court = $this->transaction('場地費', ['occurred_on' => '2026-12-01', 'amount' => -10400, 'payer_text' => '示範球館']);
 
         Livewire::test(ListTransactions::class)
             ->assertCanSeeTableRecords([$both, $fee, $court], inOrder: true)
@@ -68,18 +69,32 @@ class TransactionPagesTest extends TestCase
             ->assertCanNotSeeTableRecords([$byMember, $byDetail, $byNote]);
     }
 
-    public function test_a_new_entry_starts_today_and_empty_amounts_are_zero(): void
+    public function test_a_new_entry_starts_today_and_an_empty_amount_is_zero(): void
     {
         Livewire::test(CreateTransaction::class)
             ->assertSchemaStateSet(['occurred_on' => '2026-12-31'])
-            ->fillForm(['category' => '雜項', 'expense' => 80, 'payer_text' => '文具行'])
+            ->fillForm(['category' => '雜項', 'payer_text' => '文具行'])
             ->call('create')
             ->assertHasNoFormErrors();
 
         $this->assertDatabaseHas('transactions', [
-            'occurred_on' => '2026-12-31', 'category' => '雜項', 'income' => 0, 'expense' => 80,
+            'occurred_on' => '2026-12-31', 'category' => '雜項', 'amount' => 0,
             'member_id' => null, 'payer_text' => '文具行', 'season_id' => null,
         ]);
+    }
+
+    public function test_an_expense_is_entered_and_listed_as_a_negative_amount(): void
+    {
+        Livewire::test(CreateTransaction::class)
+            // inputmode=numeric 的手機鍵盤沒有負號
+            ->assertFormFieldExists('amount', checkFieldUsing: fn (TextInput $field): bool => $field->getInputMode() === null)
+            ->fillForm(['category' => '雜項', 'amount' => -500, 'payer_text' => '文具行'])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $expense = Transaction::sole();
+        $this->assertSame(-500, $expense->amount);
+        Livewire::test(ListTransactions::class)->assertTableColumnFormattedStateSet('amount', '-500', $expense);
     }
 
     public function test_a_season_fee_needs_a_payer_and_a_season(): void
@@ -87,33 +102,24 @@ class TransactionPagesTest extends TestCase
         $this->season('2027-Q1');
 
         Livewire::test(CreateTransaction::class)
-            ->fillForm(['category' => '季租繳費', 'income' => 2600])
+            ->fillForm(['category' => '季租繳費', 'amount' => 2600])
             ->call('create')
             ->assertHasFormErrors(['member_id' => 'required', 'season_id' => 'required']);
 
         $this->assertDatabaseCount('transactions', 0);
     }
 
-    public function test_amounts_cannot_be_negative(): void
-    {
-        Livewire::test(CreateTransaction::class)
-            ->fillForm(['category' => '雜項', 'expense' => -500])
-            ->call('create')
-            ->assertHasFormErrors(['expense' => 'min']);
-
-        $this->assertDatabaseCount('transactions', 0);
-    }
-
-    public function test_a_season_fee_with_no_income_is_refused(): void
+    public function test_a_season_fee_needs_a_positive_amount(): void
     {
         $season = $this->season('2027-Q1');
         $member = $this->member('球友甲');
 
-        foreach ([null, 0] as $income) {
+        foreach ([null, 0, -2600] as $amount) {
             Livewire::test(CreateTransaction::class)
-                ->fillForm(['category' => '季租繳費', 'member_id' => $member->id, 'season_id' => $season->id, 'income' => $income])
+                ->fillForm(['category' => '季租繳費', 'member_id' => $member->id, 'season_id' => $season->id])
+                ->fillForm(['amount' => $amount])
                 ->call('create')
-                ->assertHasFormErrors(['income']);
+                ->assertHasFormErrors(['amount']);
         }
 
         $this->assertDatabaseCount('transactions', 0);
@@ -137,7 +143,7 @@ class TransactionPagesTest extends TestCase
     {
         $member = $this->member('球友甲');
         $season = $this->season('2027-Q1', $member);
-        $fee = $this->transaction('季租繳費', ['income' => 2600, 'member_id' => $member->id, 'season_id' => $season->id]);
+        $fee = $this->transaction('季租繳費', ['amount' => 2600, 'member_id' => $member->id, 'season_id' => $season->id]);
 
         Livewire::test(EditTransaction::class, ['record' => $fee->id])
             ->assertSchemaStateSet(['season_id' => $season->id])
@@ -150,7 +156,7 @@ class TransactionPagesTest extends TestCase
 
     public function test_an_imported_season_fee_without_payer_or_season_can_still_be_edited(): void
     {
-        $imported = $this->transaction('季租繳費', ['income' => 2600, 'payer_text' => '匯入的舊資料']);
+        $imported = $this->transaction('季租繳費', ['amount' => 2600, 'payer_text' => '匯入的舊資料']);
 
         Livewire::test(EditTransaction::class, ['record' => $imported->id])
             ->fillForm(['note' => '補一句'])
@@ -160,7 +166,7 @@ class TransactionPagesTest extends TestCase
         $this->assertDatabaseHas('transactions', ['id' => $imported->id, 'note' => '補一句', 'member_id' => null]);
     }
 
-    public function test_filling_in_an_imported_season_fee_with_no_income_is_refused(): void
+    public function test_filling_in_an_imported_season_fee_with_no_amount_is_refused(): void
     {
         $member = $this->member('球友甲');
         $season = $this->season('2027-Q1', $member);
@@ -169,7 +175,7 @@ class TransactionPagesTest extends TestCase
         Livewire::test(EditTransaction::class, ['record' => $imported->id])
             ->fillForm(['member_id' => $member->id, 'season_id' => $season->id])
             ->call('save')
-            ->assertHasFormErrors(['income']);
+            ->assertHasFormErrors(['amount']);
 
         $this->assertDatabaseHas('transactions', ['id' => $imported->id, 'member_id' => null]);
     }
@@ -178,7 +184,7 @@ class TransactionPagesTest extends TestCase
     {
         $source = $this->member('阿甲');
         $target = $this->member('球友甲');
-        $entry = $this->transaction('零打', ['income' => 190, 'member_id' => $source->id]);
+        $entry = $this->transaction('零打', ['amount' => 190, 'member_id' => $source->id]);
         $stale = Livewire::test(EditTransaction::class, ['record' => $entry->id]);
         $source->mergeInto($target);
 
@@ -189,12 +195,12 @@ class TransactionPagesTest extends TestCase
 
     public function test_saving_an_entry_that_changed_after_the_page_opened_is_refused(): void
     {
-        $entry = $this->transaction('零打', ['income' => 190]);
+        $entry = $this->transaction('零打', ['amount' => 190]);
         $stale = Livewire::test(EditTransaction::class, ['record' => $entry->id]);
-        DB::table('transactions')->where('id', $entry->id)->update(['income' => 200]);
+        DB::table('transactions')->where('id', $entry->id)->update(['amount' => 200]);
 
         $stale->fillForm(['note' => '舊畫面'])->call('save')->assertNotified('這筆資料剛被改過');
 
-        $this->assertDatabaseHas('transactions', ['id' => $entry->id, 'income' => 200, 'note' => null]);
+        $this->assertDatabaseHas('transactions', ['id' => $entry->id, 'amount' => 200, 'note' => null]);
     }
 }

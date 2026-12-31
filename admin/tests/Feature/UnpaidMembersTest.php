@@ -61,7 +61,7 @@ class UnpaidMembersTest extends TestCase
 
         Livewire::test(CreateTransaction::class)
             ->fillForm([
-                'category' => '季租繳費', 'income' => 2600, 'member_id' => $member->id,
+                'category' => '季租繳費', 'amount' => 2600, 'member_id' => $member->id,
                 'season_id' => Season::query()->where('name', '2027-Q1')->value('id'),
             ])
             ->call('create')
