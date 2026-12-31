@@ -8,7 +8,6 @@ use App\Filament\Resources\Members\Pages\ListMembers;
 use App\Models\Member;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -118,8 +117,6 @@ class MemberPagesTest extends TestCase
     {
         $target = $this->member('球友甲');
         $admin = $this->member(null, ['line_user_id' => 'U1', 'line_display_name' => '阿甲', 'is_admin' => true]);
-        // 測試整段在一個交易裡，now() 不會變；先放舊值，合併寫入的 now() 才會不同
-        DB::table('members')->where('id', $target->id)->update(['updated_at' => '2020-01-01 00:00:00+00']);
         $stale = Livewire::test(EditMember::class, ['record' => $target->id]);
 
         $admin->mergeInto($target);
@@ -144,16 +141,21 @@ class MemberPagesTest extends TestCase
         $this->assertFalse(Member::findOrFail($member->id)->is_admin);
     }
 
-    public function test_merging_an_admin_says_the_target_becomes_an_admin(): void
+    public function test_merging_warns_when_only_one_side_is_an_admin(): void
     {
         $admin = $this->member(null, ['line_user_id' => 'U1', 'line_display_name' => '阿甲', 'is_admin' => true]);
-        $plain = $this->member(null, ['line_user_id' => 'U2', 'line_display_name' => '阿乙']);
+        $plain = $this->member('球友乙');
+        $otherAdmin = $this->member('球友丙', ['is_admin' => true]);
 
-        $description = fn (Member $member): string => (string) Livewire::test(EditMember::class, ['record' => $member->id])
+        Livewire::test(EditMember::class, ['record' => $admin->id])
             ->mountAction('merge')
-            ->instance()->getMountedAction()->getModalDescription();
-
-        $this->assertStringContainsString('合併後你選的成員也會變成管理員', $description($admin));
-        $this->assertStringNotContainsString('管理員', $description($plain));
+            ->setActionData(['target_id' => $plain->id])
+            ->assertSchemaComponentVisible('admin_warning')
+            ->setActionData(['target_id' => $otherAdmin->id])
+            ->assertSchemaComponentHidden('admin_warning');
+        Livewire::test(EditMember::class, ['record' => $plain->id])
+            ->mountAction('merge')
+            ->setActionData(['target_id' => $otherAdmin->id])
+            ->assertSchemaComponentVisible('admin_warning');
     }
 }
