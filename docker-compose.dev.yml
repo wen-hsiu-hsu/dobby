@@ -74,6 +74,8 @@ services:
       - "${ADMIN_BIND:-127.0.0.1}:${ADMIN_PORT:-8088}:80"
     volumes:
       - ./admin:/app
+      # 後台測試讀 db/fixtures（跟 bot 共用的合成資料），路徑跟 repo 裡的相對位置一樣
+      - ./db:/db:ro
 
 volumes:
   data:

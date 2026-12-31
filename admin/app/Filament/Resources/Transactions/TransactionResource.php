@@ -1,0 +1,165 @@
+<?php
+
+namespace App\Filament\Resources\Transactions;
+
+use App\Filament\Resources\Transactions\Pages\CreateTransaction;
+use App\Filament\Resources\Transactions\Pages\EditTransaction;
+use App\Filament\Resources\Transactions\Pages\ListTransactions;
+use App\Models\Member;
+use App\Models\Season;
+use App\Models\SeasonMember;
+use App\Models\Transaction;
+use BackedEnum;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Resources\Resource;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
+use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+
+class TransactionResource extends Resource
+{
+    protected static ?string $model = Transaction::class;
+
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBanknotes;
+
+    protected static ?int $navigationSort = 4;
+
+    protected static ?string $modelLabel = '收支';
+
+    protected static ?string $pluralModelLabel = '收支';
+
+    public static function form(Schema $schema): Schema
+    {
+        return $schema
+            ->columns(['default' => 2])
+            ->components([
+                DatePicker::make('occurred_on')
+                    ->label('時間')
+                    ->default(fn (): string => today()->toDateString())
+                    ->required()
+                    ->columnSpanFull(),
+                Select::make('category')
+                    ->label('項目')
+                    ->options(array_combine(Transaction::CATEGORIES, Transaction::CATEGORIES))
+                    ->required()
+                    ->live()
+                    ->columnSpanFull(),
+                self::amountInput('income', '收入'),
+                self::amountInput('expense', '支出'),
+                Select::make('member_id')
+                    ->label('付款人')
+                    ->options(fn (): array => Member::options())
+                    ->searchable()
+                    ->placeholder('沒有')
+                    ->required(self::needsPayerAndSeason(...))
+                    ->live()
+                    ->columnSpanFull(),
+                TextInput::make('payer_text')
+                    ->label('付款明細')
+                    ->helperText('付款人不是成員時填這裡。')
+                    ->trim()
+                    ->columnSpanFull(),
+                Select::make('season_id')
+                    ->label('季度')
+                    ->options(fn (): array => Season::query()->orderByDesc('name')->pluck('name', 'id')->all())
+                    ->placeholder('未指定')
+                    ->visible(fn (Get $get): bool => in_array($get('category'), Transaction::SEASON_LINKED, true))
+                    ->required(self::needsPayerAndSeason(...))
+                    ->helperText(fn (Get $get): ?string => self::unpaidHint($get('category'), $get('member_id')))
+                    ->columnSpanFull(),
+                Textarea::make('note')
+                    ->label('備註（付款方式、付款人、時間）')
+                    ->rows(2)
+                    ->columnSpanFull(),
+            ]);
+    }
+
+    public static function table(Table $table): Table
+    {
+        return $table
+            ->stackedOnMobile()
+            ->defaultSort(fn (Builder $query) => $query->orderByDesc('occurred_on')->orderByDesc('id'))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['member', 'season']))
+            // 併成兩格：手機上每格佔兩行
+            ->columns([
+                TextColumn::make('payer')
+                    ->label('付款 - 人 / 明細')
+                    ->state(fn (Transaction $record): string => $record->payerLabel() ?? '（未填）')
+                    ->description(fn (Transaction $record): string => implode('・', array_filter([
+                        $record->occurred_on->format('Y/m/d'),
+                        $record->category,
+                        $record->season?->name,
+                        $record->note,
+                    ])))
+                    ->wrap()
+                    ->searchable(query: fn (Builder $query, string $search) => $query
+                        ->whereHas('member', fn (Builder $member) => $member
+                            ->whereLike('name', "%{$search}%")
+                            ->orWhereLike('line_display_name', "%{$search}%"))
+                        ->orWhereLike('payer_text', "%{$search}%")
+                        ->orWhereLike('note', "%{$search}%")),
+                TextColumn::make('amount')
+                    ->label('金額')
+                    ->state(fn (Transaction $record): int => $record->amount())
+                    ->formatStateUsing(fn (int $state): string => ($state > 0 ? '+' : '').number_format($state))
+                    ->color(fn (int $state): string => $state < 0 ? 'danger' : 'success'),
+            ])
+            ->filters([
+                SelectFilter::make('category')
+                    ->label('項目')
+                    ->options(array_combine(Transaction::CATEGORIES, Transaction::CATEGORIES)),
+            ])
+            ->paginated([10, 25, 50])
+            ->defaultPaginationPageOption(25);
+    }
+
+    public static function getPages(): array
+    {
+        return [
+            'index' => ListTransactions::route('/'),
+            'create' => CreateTransaction::route('/create'),
+            'edit' => EditTransaction::route('/{record}/edit'),
+        ];
+    }
+
+    private static function amountInput(string $name, string $label): TextInput
+    {
+        return TextInput::make($name)
+            ->label($label)
+            ->placeholder('0')
+            ->integer()
+            ->maxValue(99999999)
+            ->dehydrateStateUsing(fn ($state): int => (int) $state);
+    }
+
+    /**
+     * 季租繳費一定要有付款人和季度，少一個那個人就會一直留在未繳名單。
+     * 匯入進來本來就缺的舊資料例外，才改得了它的備註。
+     */
+    private static function needsPayerAndSeason(Get $get, ?Transaction $record): bool
+    {
+        $importedIncomplete = $record?->category === Transaction::SEASON_FEE
+            && ($record->member_id === null || $record->season_id === null);
+
+        return $get('category') === Transaction::SEASON_FEE && ! $importedIncomplete;
+    }
+
+    private static function unpaidHint(?string $category, int|string|null $memberId): ?string
+    {
+        if ($category !== Transaction::SEASON_FEE || blank($memberId)) {
+            return null;
+        }
+
+        $unpaid = SeasonMember::query()->unpaid()->where('member_id', $memberId)
+            ->with('season')->get()->pluck('season.name')->sort()->implode('、');
+
+        return $unpaid === '' ? '這位目前沒有未繳的季度。' : "這位還沒繳：{$unpaid}";
+    }
+}
