@@ -290,7 +290,7 @@ export interface FlowGroup {
   /**
    * 這個 reqId 流程裡「最後一次」LINE reply（回覆）。line-push 不算終點，見下方 misc 的說明。
    *
-   * 一個流程可能回覆兩次：報名／請假 mutex 逾時時，`with-fresh-calendar-event.ts`
+   * 一個流程可能回覆兩次：舊 log 的報名／請假 mutex 逾時事件，
    * 先成功回覆逾時訊息，背景任務跑完再用同一個 replyToken 回覆一次、被 LINE
    * 拒絕。只有最後一次當 end，前面的回覆照時間順序留在 misc——不能讓後一次
    * 直接覆蓋前一次，那會讓使用者實際收到的那則從時間軸上消失。所以「這個流

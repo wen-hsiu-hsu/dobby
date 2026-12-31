@@ -80,7 +80,7 @@
    出現這些訊息時，詳情頁標題下方會有一塊黃色的降級原因說明。這個判定故意跟 log level 分開處理——`buildMemberJoinedWelcome error, using fallback` 是 `logger.error`，但歡迎訊息其實正常送出了，全部算「失敗」會蓋掉「其實有正常運作，只是走了備援路徑」這個更重要的訊息。
 5. 剩下的有 warn 等級的 log 行就是「警告」；都沒有就是「完成」。（非降級的 error/fatal 已經在規則 2 判掉，走到這裡的 error 行只可能是降級訊息，而有降級訊息的事件已在規則 4 判定。）
 
-**報名／請假 mutex 逾時的事件顯示「警告」。** 不管逾時當下任務開始了沒，`withFreshCalendarEvent` 都記 warn（`… timed out; result unknown to the user`），並依任務開始了沒回覆兩種不同的逾時訊息（文案見 `docs/registration.md`「Mutex 保護」）；mutex 那行 warn 的 `started` 欄位可以區分是哪一種。（2026-10-04 短暫開過取消：那段期間排隊中逾時的任務記 warn `… timed out while queued; cancelled, nothing written`，回覆「這次操作沒有執行，請稍後再送一次」，不會執行，最後的 `Mutex task finished` 帶 `cancelled: true`。）背景任務照常跑完寫入，但不會再組狀態卡、也不會再回覆（2026-10-04 起回覆移到鎖外，逾時的話根本不會走到那步），所以 Notion 寫入可能已經成功，要看時間軸裡的 PATCH 才能確認結果。2026-10-04 以前的 log，背景任務跑完還會再回覆一次，因為 replyToken 已被用掉而被 LINE 拒絕（`Reply failed`；2026-09 以前的舊 log 是 `Reply failed, no fallback available (no groupId for push)`，兩者都認得），套用規則 1 改判「失敗」：時間軸上兩次回覆都會出現，被拒絕的那次（最後一次回覆）標成「終點」，卡片預覽顯示使用者實際收到的逾時訊息，失敗由狀態跟「LINE 回覆失敗」標記呈現。時間軸最後面的 `Mutex task finished`（背景任務真正結束才寫出，`callerTimedOut: true`）可以看出實際持有鎖多久、前面排了幾個、背景任務有沒有丟錯（`fnFailed`），欄位說明見 `docs/registration.md`「從 log 看鎖競爭」。背景設計見 [ADR 0002](adr/0002-mutex-timeout-does-not-cancel-task.md)。報名／請假的號碼牌閘門等滿 5 秒、不照順序進鎖時，也會記 warn `Entry gate wait capped; entering out of order`，事件同樣顯示「警告」；正常進鎖是 info `Entry gate passed`，欄位見 `docs/registration.md`「進鎖順序」。
+**報名／請假逾時的事件顯示「失敗」。** 超過 10 秒時資料庫取消語句，`pool.ts` 記 `DB query failed`（規則 1），`writeActivity` 另記 warn `… timed out; nothing written`；什麼都沒寫入。號碼牌閘門等滿 5 秒、不照順序進鎖時，記 warn `Entry gate wait capped; entering out of order`，事件顯示「警告」；正常進鎖是 info `Entry gate passed`，欄位見 `docs/registration.md`「進鎖順序」。
 
 ## 處理過程時間軸
 
@@ -106,7 +106,7 @@
 
 這代表**之後新增一種 log 訊息或幫既有 log 多加一個欄位，`/logs` 頁面完全不用改**——只要程式碼裡呼叫 `logger.info({...})`/`logger.debug({...})`，畫面上就會自動有對應的顯示，不需要像 Notion 呼叫/LINE 收發那樣額外寫一份專屬的顯示邏輯。這個通用機制只是單純把值印出來，不會做欄位語意上的解讀（例如布林值就是印 `true`/`false`，物件會印成 JSON 字串），所以想要更精緻的呈現方式（自訂標題、狀態顏色）還是要走 Notion 呼叫/LINE 收發那種專屬顯示。
 
-排程事件的預覽文字（列表卡片上那行）也是靠這個通用機制：沒有 LINE 回覆/推播可以摘要時，會拿這個事件裡「最後一筆」通用 log 的訊息名稱＋欄位當預覽（例如顯示名稱批次更新結束時的 `Display name update complete` 摘要），不用為每種排程作業寫專屬的預覽文案。例外是 `Mutex task finished`（`services/mutex.ts` 的鎖摘要）不會被選來當預覽：它只是耗時摘要，舊 log 檔的 key 還可能是 `user-track-${userId}`，當預覽會把列表上本該遮蔽的 userId 明文露出（排除清單是 `src/routes/logs.ts` 的 `PREVIEW_EXCLUDED_MSGS`）。
+排程事件的預覽文字（列表卡片上那行）也是靠這個通用機制：沒有 LINE 回覆/推播可以摘要時，會拿這個事件裡「最後一筆」通用 log 的訊息名稱＋欄位當預覽（例如顯示名稱批次更新結束時的 `Display name update complete` 摘要），不用為每種排程作業寫專屬的預覽文案。
 
 ## 排程事件的批次結果圖
 

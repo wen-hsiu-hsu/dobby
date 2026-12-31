@@ -13,8 +13,8 @@ beforeEach(async () => {
   );
 });
 
-const alice = { memberId: 1, rosterName: 'Alice', displayName: 'Alice' };
-const bob = { memberId: 3, rosterName: 'Bob', displayName: 'Bob' };
+const alice = { memberId: 1, displayName: 'Alice' };
+const bob = { memberId: 3, displayName: 'Bob' };
 
 describe('resolveTarget (self)', () => {
   it('uses the roster name', async () => {
@@ -22,7 +22,7 @@ describe('resolveTarget (self)', () => {
   });
 
   it('uses the LINE name, and never a same-named person on the roster, when the account has no roster name', async () => {
-    expect(await resolveTarget({ isSelf: true }, 'u-newbie')).toEqual({ memberId: 2, rosterName: null, displayName: 'Bob', resolvedVia: 'self' });
+    expect(await resolveTarget({ isSelf: true }, 'u-newbie')).toEqual({ memberId: 2, displayName: 'Bob', resolvedVia: 'self' });
   });
 
   it('is null for an account that has no member row', async () => {

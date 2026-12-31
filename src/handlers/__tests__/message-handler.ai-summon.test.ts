@@ -10,7 +10,6 @@ import { query } from '../../services/db/pool.js';
 
 vi.mock('../../services/notion/notion-fetch.js');
 vi.mock('../../config/line.js');
-vi.mock('../../services/mutex.js');
 vi.mock('../../services/ai/workers-ai-client.js');
 
 useTestDatabase();

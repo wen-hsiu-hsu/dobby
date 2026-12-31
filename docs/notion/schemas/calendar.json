@@ -40,7 +40,7 @@
     },
     "場地數": {
       "type": "number",
-      "description": "本週場地數，優先於當季（季租承租紀錄）預設場地數；留空則使用當季預設。只接受正整數，0／負數／小數視為未填（本週不打請用 類型=打球暫停）。bot 只在報名／請假的寫入路徑讀這欄（`calendar-repository.ts` 的 `readCourts()`）；週報、`next` 改讀 Postgres 的 `activities.courts`",
+      "description": "本週場地數，優先於當季（季租承租紀錄）預設場地數；留空則使用當季預設。只接受正整數，0／負數／小數視為未填（本週不打請用 類型=打球暫停）。bot 不讀；匯入腳本搬到 Postgres 的 `activities.courts`",
       "config": {
         "format": "number"
       }

@@ -413,7 +413,7 @@ function flattenEntries(group: FlowGroup): LogEntry[] {
 }
 
 /**
- * 這個流程所有的 LINE 回覆，依時間順序：`group.end` 只是最後一次，mutex 逾時
+ * 這個流程所有的 LINE 回覆，依時間順序：`group.end` 只是最後一次，舊 log 的 mutex 逾時
  * 這類回覆兩次的事件，前面的回覆留在 `group.misc`（見 `log-grouping.ts` 的
  * `FlowGroup.end` 說明）。要問「有沒有回覆失敗」「使用者實際收到哪一則」時
  * 用這個，不要只看 `group.end`。
@@ -779,12 +779,9 @@ function formatMessagesForPreview(messages: string[]): string {
   return messages.length > 1 ? `（共 ${messages.length} 則訊息）\n${annotated.join('\n')}` : annotated.join('\n');
 }
 
-// 跟 `services/mutex.ts` 的 log 訊息字面量一致。
-const PREVIEW_EXCLUDED_MSGS = new Set(['Mutex task finished']);
-
 function groupPreview(group: FlowGroup): string {
   if (group.end) {
-    // 預覽顯示使用者實際收到的那則：mutex 逾時時第一次回覆（逾時訊息）送出
+    // 預覽顯示使用者實際收到的那則：舊 log 的 mutex 逾時事件，第一次回覆（逾時訊息）送出
     // 成功、最後一次被 LINE 拒絕，直接拿 group.end 會讓卡片只剩「回覆失敗」，
     // 看起來像使用者什麼都沒收到。狀態跟 flag 仍然反映那次失敗。都沒送出成
     // 功才退回最後一次。同一個 replyToken 只能成功用一次，實務上不會有兩則
@@ -812,11 +809,7 @@ function groupPreview(group: FlowGroup): string {
   // 沒有 LINE 回覆/推播可用時，用這個流程裡最後一筆通用單行 log（例如排程
   // 作業結束時的摘要 log）當預覽，比固定公式更能反映實際發生了什麼——不用
   // 為新的摘要 log 訊息另外寫規則，通用渲染器的欄位一樣會自動出現。
-  // `Mutex task finished` 不當預覽：它是鎖的耗時摘要，不是事件做了什麼；舊 log 檔的 key
-  // 可能是 `user-track-${userId}`，當預覽會把卡片上本該遮蔽的 userId 明文露出來。
-  const singles = group.misc.filter(
-    (r): r is SingleRow => r.kind === 'single' && !PREVIEW_EXCLUDED_MSGS.has(String(r.entry.msg ?? ''))
-  );
+  const singles = group.misc.filter((r): r is SingleRow => r.kind === 'single');
   const lastSingle = singles.at(-1)?.entry;
   if (lastSingle) {
     const { level: _level, time: _time, msg, reqId: _reqId, pid: _pid, hostname: _hostname, ...extra } = lastSingle;

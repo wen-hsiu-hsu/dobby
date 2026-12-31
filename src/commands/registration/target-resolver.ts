@@ -4,8 +4,6 @@ import type { Member } from '../../types/models.js';
 
 export interface ResolvedTarget {
   memberId: number;
-  /** 名冊名；null 表示這個帳號還沒連名冊。請假寫 Notion 時用它找人員清單。 */
-  rosterName: string | null;
   displayName: string;
   /**
    * How the target was found, for the outcome log: the actor themself, a mention's member
@@ -42,7 +40,6 @@ export async function resolveTarget(
 function toTarget(member: Member, resolvedVia: ResolvedTarget['resolvedVia']): ResolvedTarget {
   return {
     memberId: member.id,
-    rosterName: member.name,
     displayName: member.name ?? member.lineDisplayName ?? '',
     resolvedVia,
   };

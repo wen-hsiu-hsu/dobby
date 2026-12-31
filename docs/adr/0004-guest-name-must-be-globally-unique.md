@@ -1,5 +1,7 @@
 # Guest 名字在同一活動內必須全域唯一，不能只在單次呼叫內唯一
 
+> 後續變更：見 [ADR 0028](0028-row-lock-replaces-mutex.md)（零打改存 Postgres 的 `guests`，顯示名稱讀取時組出來，這個限制不再適用）
+
 `零打` 欄位（`calendar-repository.ts` 的 `guests`）是 Notion 的 `multi_select` 型別。multi_select 的選項是用**名稱**去重的集合語意：同一個屬性套用兩個名稱完全相同的選項，等同套用同一個選項一次，Notion 伺服器端會把重複名稱靜默合併成一筆，不會報錯、不會有任何跡象顯示「有一筆被吃掉了」。這跟 `relation`／`people` 這類允許同一個 id 重複出現的屬性型別不同，是 `multi_select` 本身的資料結構決定的。
 
 **這代表任何組出 `guests` 陣列、準備整包 PATCH 回 Notion 的程式碼，都必須保證陣列裡每個字串在「這個活動當下的完整清單」裡是唯一的**，不能只保證「這次呼叫新增的幾筆彼此不重複」——因為 `calculateAddCapacity`（`src/commands/registration/capacity-calculator.ts`）算出的新條目，最終會跟 `event.guests`（前面已經寫進 Notion 的既有內容）合併成一個陣列整包寫回，如果新條目剛好跟既有內容同名，一樣會在 Notion 端被吃掉。

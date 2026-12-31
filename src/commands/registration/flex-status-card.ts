@@ -43,14 +43,13 @@ export interface StatusCardParams {
   guests: string[];
   /**
    * `guests` 陣列尾端有幾筆是這次新增的條目（標「新增」+ 列底色）。
-   * 只有報名成功（含被截斷）時非 0；calculateAddCapacity 把新條目接在既有
-   * 條目後面，呼叫端可以直接用 `updatedGuests.length - freshEvent.guests.length`。
+   * 只有報名成功（含被截斷）時非 0；新增的列排在既有條目後面。
    */
   newGuestCount: number;
   totalSlots: number;
   presentSeasonMembers: number;
   guestFee: number;
-  /** 已查好姓名的請假名單，依序；永遠完整列出，不截斷。 */
+  /** 請假名單的姓名，依序；永遠完整列出，不截斷。 */
   absenteeNames: string[];
   /**
    * 暫停週卡片專用（見 `../weekly-status-message.ts`）。true 時只保留 hero 的照片／
@@ -173,8 +172,8 @@ export function buildStatusCardBubble(params: StatusCardParams): messagingApi.Fl
 
   const filled = guests.length;
   const remaining = Math.max(0, totalSlots - filled);
-  // totalSlots 理論上可能因季資料異動算出 0 或負數（見 capacity-calculator.ts:45-47，
-  // 例如 courts=0）。displayTotalSlots 只給顯示用，避免卡片出現「0 / -1」這種負數名額；
+  // totalSlots 理論上可能因季資料異動算出 0 或負數（見 capacity-calculator.ts 的
+  // calculateTotalSlots，例如季租成員比名額多）。displayTotalSlots 只給顯示用，避免卡片出現「0 / -1」這種負數名額；
   // 名額判斷本身仍然用原始 totalSlots（calculateAddCapacity 已經處理過負數的情況）。
   const displayTotalSlots = Math.max(0, totalSlots);
   // 這裡防除以 0／負數導致 pct 變成 NaN 或負百分比。

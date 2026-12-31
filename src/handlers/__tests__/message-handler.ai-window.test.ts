@@ -5,15 +5,13 @@ import { env } from '../../config/env.js';
 import { getWindow, resetWindows } from '../../services/ai/conversation-window.js';
 import { resetLimits } from '../../services/ai/limits.js';
 import { callAi } from '../../services/ai/workers-ai-client.js';
-import * as notionFetch from '../../services/notion/notion-fetch.js';
 import { runWithContext } from '../../utils/request-context.js';
 import { handleMessage } from '../message-handler.js';
-import { ALICE, BOB, seedEventSeason, seedMembers, useTestDatabase } from '../../test-utils/database.js';
+import { ALICE, BOB, readRoster, seedActivity, seedEventSeason, seedMembers, useTestDatabase } from '../../test-utils/database.js';
+import { formatDate, getNextSaturday } from '../../utils/date-utils.js';
 import { query } from '../../services/db/pool.js';
 
-vi.mock('../../services/notion/notion-fetch.js');
 vi.mock('../../config/line.js');
-vi.mock('../../services/mutex.js');
 vi.mock('../../services/ai/workers-ai-client.js');
 
 useTestDatabase();
@@ -114,12 +112,15 @@ describe('conversation window writes', () => {
     expect(getWindow(GROUP)).toEqual([]);
   });
 
-  it('leaves replies and Notion calls the same as with AI off', async () => {
+  it('leaves replies and the roster written the same as with AI off', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0);
+    const date = formatDate(getNextSaturday());
+    await seedActivity({ date });
 
     async function runAll(aiEnabled: boolean) {
       env.AI_ENABLED = aiEnabled;
       vi.clearAllMocks();
+      await query('DELETE FROM guests');
       const bot = createTestBot();
       const replies = [];
       for (const [i, text] of ['自由', '@Dobby +1', '今天好熱'].entries()) {
@@ -127,12 +128,7 @@ describe('conversation window writes', () => {
         // Tracking is fire-and-forget for chat; let its writes land before the next message.
         await new Promise((resolve) => setImmediate(resolve));
       }
-      return {
-        replies,
-        get: vi.mocked(notionFetch.notionGet).mock.calls,
-        post: vi.mocked(notionFetch.notionPost).mock.calls,
-        patch: vi.mocked(notionFetch.notionPatch).mock.calls,
-      };
+      return { replies, roster: await readRoster(date) };
     }
 
     const off = structuredClone(await runAll(false));
@@ -141,7 +137,7 @@ describe('conversation window writes', () => {
 
     expect(on).toEqual(off);
     expect(off.replies.map((r) => r.length)).toEqual([0, 1, 0]);
-    expect(off.patch.length).toBeGreaterThan(0);
+    expect(off.roster.guests).toEqual([['Alice', 1]]);
     // Proves the second run really had AI on.
     expect(getWindow(GROUP).map((e) => e.text)).toEqual(['自由', '今天好熱']);
   });

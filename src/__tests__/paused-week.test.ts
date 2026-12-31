@@ -3,6 +3,7 @@ import { createTestBot, replyText } from '../test-utils/index.js';
 import {
   ALICE,
   BOB,
+  readRoster,
   seedActivity,
   seedAnnouncements,
   seedEventSeason,
@@ -15,37 +16,15 @@ import { lineClient } from '../config/line.js';
 import { env } from '../config/env.js';
 import { sendWeeklyPush } from '../schedulers/weekly-push.js';
 import { formatDate, getNextSaturday } from '../utils/date-utils.js';
-import calendarFixture from '../test-utils/fixtures/calendar.json' with { type: 'json' };
 
-vi.mock('../services/notion/notion-fetch.js');
 vi.mock('../config/line.js');
-vi.mock('../services/mutex.js');
 
 useTestDatabase();
 beforeEach(async () => {
   await seedMembers(ALICE, BOB);
 });
 
-// 類型=打球暫停 的那週，讀活動的地方都當成不打球。報名／請假讀 Notion 行事曆，其他讀 activities。
-
-type Page = (typeof calendarFixture.results)[number];
-
-function calendarPage(id: string, date: string, opts: { paused?: boolean; guests?: string[]; absentees?: string[] } = {}): Page {
-  const base = calendarFixture.results[0]!;
-  return {
-    ...base,
-    id,
-    properties: {
-      ...base.properties,
-      時間: { type: 'date', date: { start: date, end: null, time_zone: null } },
-      類型: { type: 'select', select: { name: opts.paused ? '打球暫停' : '打球' } } as any,
-      零打: { type: 'multi_select', multi_select: (opts.guests ?? []).map((name) => ({ name })) } as any,
-      請假人: { type: 'relation', relation: (opts.absentees ?? []).map((id) => ({ id })), has_more: false } as any,
-    },
-  };
-}
-
-const pausedWeek = { calendar: { results: [calendarPage('cal-paused', '2026-05-09', { paused: true })] } };
+// 類型=打球暫停 的那週，讀活動的地方都當成不打球。
 
 const makeAliceAdmin = () => query('UPDATE members SET is_admin = true WHERE line_user_id = $1', ['user-alice']);
 
@@ -53,8 +32,9 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-/** 下週六暫停：`activities` 那一列，給讀 Postgres 的週報和 `next` 用。 */
-const seedPausedNextSaturday = () => seedActivity({ date: formatDate(getNextSaturday()), paused: true });
+const seedPausedNextSaturday = (roster: { guests?: Array<[string]>; absentees?: string[] } = {}) =>
+  seedActivity({ date: formatDate(getNextSaturday()), paused: true, ...roster });
+const nextRoster = () => readRoster(formatDate(getNextSaturday()));
 
 describe('暫停週的請假／銷假', () => {
   beforeEach(async () => {
@@ -62,23 +42,23 @@ describe('暫停週的請假／銷假', () => {
   });
 
   it.each([
-    ['@Dobby 假', {}],
-    ['@Dobby 銷假', { absentees: ['person-1'] }],
-  ])('%s → 不寫 Notion，回一句本週活動暫停', async (text, opts) => {
-    const bot = createTestBot({ calendar: { results: [calendarPage('cal-paused', '2026-05-09', { paused: true, ...opts })] } });
-    const messages = await bot.run(text, { userId: 'user-alice' });
+    ['@Dobby 假', []],
+    ['@Dobby 銷假', ['Alice']],
+  ])('%s → 名單不動，回一句本週活動暫停', async (text, absentees) => {
+    await seedPausedNextSaturday({ absentees });
+    const messages = await createTestBot().run(text, { userId: 'user-alice' });
 
     expect(messages).toEqual([{ type: 'text', text: '本週活動暫停，不用請假' }]);
-    expect(bot.notionPatchSpy).not.toHaveBeenCalled();
+    expect((await nextRoster()).absentees).toEqual(absentees);
   });
 
-  it.each(['@Dobby 假 @Bob', '@Dobby 銷假 @Bob'])('管理員代他人 %s → 一樣不寫 Notion', async (text) => {
+  it.each(['@Dobby 假 @Bob', '@Dobby 銷假 @Bob'])('管理員代他人 %s → 一樣不寫', async (text) => {
     await makeAliceAdmin();
-    const bot = createTestBot(pausedWeek);
-    const messages = await bot.run(text, { userId: 'user-alice' });
+    await seedPausedNextSaturday();
+    const messages = await createTestBot().run(text, { userId: 'user-alice' });
 
     expect(messages).toEqual([{ type: 'text', text: '本週活動暫停，不用請假' }]);
-    expect(bot.notionPatchSpy).not.toHaveBeenCalled();
+    expect((await nextRoster()).absentees).toEqual([]);
   });
 });
 
@@ -87,21 +67,20 @@ describe('暫停週的報名（維持現狀）', () => {
     await seedEventSeason();
   });
 
-  it('+1 照舊拒絕，不寫 Notion', async () => {
-    const bot = createTestBot(pausedWeek);
-    const messages = await bot.run('@Dobby +1', { userId: 'user-alice' });
+  it('+1 照舊拒絕，不寫入', async () => {
+    await seedPausedNextSaturday();
+    const messages = await createTestBot().run('@Dobby +1', { userId: 'user-alice' });
 
     expect(replyText(messages[0]!)).toContain('本次活動已暫停，無法報名');
-    expect(bot.notionPatchSpy).not.toHaveBeenCalled();
+    expect((await nextRoster()).guests).toEqual([]);
   });
 
-  it('-1 照常取消已有的報名，寫回 Notion', async () => {
-    const bot = createTestBot({ calendar: { results: [calendarPage('cal-paused', '2026-05-09', { paused: true, guests: ['Alice的朋友'] })] } });
-    const messages = await bot.run('@Dobby -1', { userId: 'user-alice' });
+  it('-1 照常取消已有的報名', async () => {
+    await seedPausedNextSaturday({ guests: [['Alice']] });
+    const messages = await createTestBot().run('@Dobby -1', { userId: 'user-alice' });
 
     expect(replyText(messages[0]!)).toContain('取消');
-    expect(bot.notionPatchSpy).toHaveBeenCalledTimes(1);
-    expect(bot.notionPatchSpy.mock.calls[0]![1]).toEqual({ properties: { 零打: { multi_select: [] } } });
+    expect((await nextRoster()).guests).toEqual([]);
   });
 });
 
@@ -115,7 +94,7 @@ describe('週日推播', () => {
     const original = env.DOBBY_GROUP_IDS;
     env.DOBBY_GROUP_IDS = ['group-1'];
     try {
-      const bot = createTestBot();
+      createTestBot();
       await sendWeeklyPush();
 
       expect(vi.mocked(lineClient.pushMessage)).toHaveBeenCalledTimes(1);
@@ -123,7 +102,6 @@ describe('週日推播', () => {
         to: 'group-1',
         messages: [{ type: 'text', text: '下週停打' }],
       });
-      expect(bot.notionPatchSpy).not.toHaveBeenCalled();
     } finally {
       env.DOBBY_GROUP_IDS = original;
     }
@@ -135,7 +113,6 @@ describe('週日推播', () => {
 
     expect(messages[0]!.type).toBe('flex');
     expect(replyText(messages[0]!)).toContain('本週活動暫停');
-    expect(bot.notionPatchSpy).not.toHaveBeenCalled();
   });
 });
 

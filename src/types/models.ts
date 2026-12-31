@@ -49,13 +49,3 @@ export interface Activity {
   guests: string[];
   absentees: string[];
 }
-
-/** Notion 行事曆的一頁，只給報名／請假的寫入路徑用。 */
-export interface CalendarEvent {
-  pageId: string;
-  date: string;
-  absentees: string[]; // relation pageIds of People (請假人)
-  guests: string[]; // multi_select names (零打)
-  isPaused: boolean; // 類型 === '打球暫停'
-  courts: number | null; // 場地數 — 本週場地數，null 表示未填（改用當季預設 Season.courts）
-}

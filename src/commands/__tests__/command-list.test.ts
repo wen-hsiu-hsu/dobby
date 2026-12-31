@@ -8,9 +8,7 @@ import { parseCommand } from '../command-parser.js';
 import { CommandType } from '../../types/commands.js';
 import { ALICE, BOB, seedMembers, useTestDatabase } from '../../test-utils/database.js';
 
-vi.mock('../../services/notion/notion-fetch.js');
 vi.mock('../../config/line.js');
-vi.mock('../../services/mutex.js');
 
 useTestDatabase();
 beforeEach(() => seedMembers(ALICE, BOB));

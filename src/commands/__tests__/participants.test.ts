@@ -7,9 +7,7 @@ import { FLEX_ICONS } from '../../config/flex-assets.js';
 import { heroTitleOf, listNamesOf } from './name-list-nav.js';
 import { ALICE, BOB, seedMembers, seedSeason, useTestDatabase } from '../../test-utils/database.js';
 
-vi.mock('../../services/notion/notion-fetch.js');
 vi.mock('../../config/line.js');
-vi.mock('../../services/mutex.js');
 vi.mock('../../services/db/season-repository.js', { spy: true });
 vi.mock('../../utils/logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },

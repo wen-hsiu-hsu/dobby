@@ -1,138 +1,116 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { MessageEvent } from '@line/bot-sdk';
-import { handleMessage } from '../message-handler.js';
-import { findByLineUserId } from '../../services/db/member-repository.js';
-import * as calendarRepo from '../../services/notion/calendar-repository.js';
-import * as seasonRepo from '../../services/db/season-repository.js';
-import * as peopleRepo from '../../services/notion/people-repository.js';
-import { resolveTarget } from '../../commands/registration/target-resolver.js';
-import { getCurrentSeasonName } from '../../utils/date-utils.js';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import pg from 'pg';
+import { createTestBot } from '../../test-utils/index.js';
+import * as memberRepo from '../../services/db/member-repository.js';
+import { formatDate, getNextSaturday, getSeasonNameForDate } from '../../utils/date-utils.js';
+import {
+  ALICE,
+  holdActivityLock,
+  readRoster,
+  seedActivity,
+  seedMembers,
+  seedSeason,
+  useTestDatabase,
+} from '../../test-utils/database.js';
 
-// Drives handleMessage end to end with the REAL entry gate and REAL withMutex (neither
-// is mocked here), to check the first-come-first-served guarantee from ADR 0018: the
-// order messages arrive in, not the order their pre-lock lookups finish, decides who
-// writes first. Database and Notion access are mocked at the repository level, as in
-// registration-concurrency.test.ts.
-vi.mock('../../services/db/member-repository.js');
-vi.mock('../../services/notion/calendar-repository.js');
-vi.mock('../../services/db/season-repository.js');
-vi.mock('../../services/notion/people-repository.js');
-vi.mock('../../commands/registration/target-resolver.js');
-vi.mock('../../services/line/reply-service.js');
-vi.mock('../../services/user-management.js');
-vi.mock('../../utils/logger.js', () => ({
-  logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
-}));
-
-// 1:1 chat, so handleMessage skips trackUser and only the member lookup stands before routing.
-function textEvent(userId: string, text: string): MessageEvent {
-  return {
-    type: 'message',
-    replyToken: `token-${userId}`,
-    timestamp: Date.now(),
-    source: { type: 'user', userId },
-    message: { type: 'text', text, mention: { mentionees: [] } } as any,
-  } as unknown as MessageEvent;
-}
-
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-}
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(resolveTarget).mockImplementation(async (_target, actorUserId) =>
-    actorUserId === 'user-alice'
-      ? { memberId: 1, rosterName: 'Alice', displayName: 'Alice', resolvedVia: 'self' as const }
-      : { memberId: 2, rosterName: 'Bob', displayName: 'Bob', resolvedVia: 'self' as const },
-  );
-  vi.mocked(seasonRepo.findByName).mockResolvedValue({
-    name: getCurrentSeasonName(),
-    members: [1, 2].map((memberId) => ({ memberId, name: `M${memberId}`, lineName: null })),
-    courts: 5,
-    guestFee: 200,
-  } as any);
-  vi.mocked(peopleRepo.findPageIdByName).mockResolvedValue('person-1');
-  vi.mocked(peopleRepo.findNamesByPageIds).mockResolvedValue([]);
+// Drives handleMessage end to end with the real entry gate and a real database, to check the
+// first-come-first-served guarantee from ADR 0018: the order messages arrive in, not the order
+// their pre-lock lookups or database connections finish, decides who writes first.
+vi.mock('../../config/line.js');
+// 真的實作，包一層讓單一測試能讓某個人的成員查詢變慢
+vi.mock('../../services/db/member-repository.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/db/member-repository.js')>();
+  return { ...actual, findByLineUserId: vi.fn(actual.findByLineUserId) };
 });
 
-describe('message ordering (real entry gate + real withMutex)', () => {
+useTestDatabase();
+
+const date = formatDate(getNextSaturday());
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** `userId` 的成員查詢等到回傳的函式被呼叫才繼續。 */
+async function stallLookupOf(userId: string): Promise<() => void> {
+  const { findByLineUserId } = await vi.importActual<typeof memberRepo>('../../services/db/member-repository.js');
+  let resume!: () => void;
+  const resumed = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  vi.mocked(memberRepo.findByLineUserId).mockImplementation(async (id) => {
+    if (id === userId) await resumed;
+    return findByLineUserId(id);
+  });
+  return resume;
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  await seedMembers(ALICE, { lineUserId: 'user-bob', name: 'Bob' }, { lineUserId: 'user-carol', name: 'Carol' });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+// 1:1 chats, so handleMessage skips trackUser and only the member lookup stands before routing.
+describe('message ordering (real entry gate + real database)', () => {
   it('writes the earlier +1 first even when its member lookup finishes after a later +1', async () => {
-    let guests: string[] = [];
-    vi.mocked(calendarRepo.findByDate).mockImplementation(async (date: string) => ({
-      pageId: 'evt-1',
-      date,
-      absentees: [],
-      guests: [...guests],
-      isPaused: false,
-      courts: null,
-    }));
-    vi.mocked(calendarRepo.updateGuests).mockImplementation(async (_pageId, newGuests) => {
-      guests = newGuests;
-    });
+    await seedSeason({ name: getSeasonNameForDate(date), members: ['Alice', 'Bob'], courts: 3 });
+    await seedActivity({ date });
+    const resumeAlice = await stallLookupOf('user-alice');
+    const bot = createTestBot();
 
-    const aliceLookup = deferred();
-    vi.mocked(findByLineUserId).mockImplementation(async (userId: string) => {
-      if (userId === 'user-alice') await aliceLookup.promise;
-      return null;
-    });
+    const a = bot.run('@Dobby +1', { userId: 'user-alice' });
+    const b = bot.run('@Dobby +1', { userId: 'user-bob' });
+    // Bob's lookups are done by now: he is genuinely held at the gate, not just slow.
+    await sleep(200);
+    expect((await readRoster(date)).guests).toEqual([]);
 
-    const a = handleMessage(textEvent('user-alice', '@Dobby +1'));
-    const b = handleMessage(textEvent('user-bob', '@Dobby +1'));
-
-    // Let Bob's lookups finish and reach the gate while Alice's member lookup is still out.
-    for (let i = 0; i < 50; i++) await Promise.resolve();
-    // Bob's lookups are done, so he is genuinely held at the gate, not just slow.
-    expect(resolveTarget).toHaveBeenCalledWith(expect.anything(), 'user-bob');
-    expect(resolveTarget).not.toHaveBeenCalledWith(expect.anything(), 'user-alice');
-    expect(calendarRepo.updateGuests).not.toHaveBeenCalled();
-
-    aliceLookup.resolve();
+    resumeAlice();
     await Promise.all([a, b]);
 
-    expect(vi.mocked(calendarRepo.updateGuests).mock.calls.map((call) => call[1])).toEqual([
-      ['Alice的朋友'],
-      ['Alice的朋友', 'Bob的朋友'],
-    ]);
+    expect((await readRoster(date)).guests).toEqual([['Alice', 1], ['Bob', 1]]);
   });
 
   it('puts leave and registration in the same line, since 假 frees a slot for the +1 behind it', async () => {
-    const writes: string[] = [];
-    vi.mocked(calendarRepo.findByDate).mockImplementation(async (date: string) => ({
-      pageId: 'evt-1',
-      date,
-      absentees: [],
-      guests: [],
-      isPaused: false,
-      courts: null,
-    }));
-    vi.mocked(calendarRepo.updateAbsentees).mockImplementation(async () => {
-      writes.push('absentees');
-    });
-    vi.mocked(calendarRepo.updateGuests).mockImplementation(async () => {
-      writes.push('guests');
-    });
+    // 7 season members on 1 court: no slot until one of them takes leave
+    const others = ['M2', 'M3', 'M4', 'M5', 'M6', 'M7'];
+    await seedMembers(...others.map((name) => ({ name })));
+    await seedSeason({ name: getSeasonNameForDate(date), members: ['Alice', ...others], courts: 1 });
+    await seedActivity({ date });
+    const resumeAlice = await stallLookupOf('user-alice');
+    const bot = createTestBot();
 
-    const aliceLookup = deferred();
-    vi.mocked(findByLineUserId).mockImplementation(async (userId: string) => {
-      if (userId === 'user-alice') await aliceLookup.promise;
-      return null;
-    });
-
-    const a = handleMessage(textEvent('user-alice', '@Dobby 假'));
-    const b = handleMessage(textEvent('user-bob', '@Dobby +1'));
-
-    for (let i = 0; i < 50; i++) await Promise.resolve();
-    expect(resolveTarget).toHaveBeenCalledWith(expect.anything(), 'user-bob');
-    expect(writes).toEqual([]);
-
-    aliceLookup.resolve();
+    const a = bot.run('@Dobby 假', { userId: 'user-alice' });
+    const b = bot.run('@Dobby +1', { userId: 'user-bob' });
+    await sleep(200);
+    resumeAlice();
     await Promise.all([a, b]);
 
-    expect(writes).toEqual(['absentees', 'guests']);
+    expect(await readRoster(date)).toEqual({ guests: [['Bob', 1]], absentees: ['Alice'] });
+  });
+
+  // 號碼牌要等到前一個拿到列鎖才放下一個。只要前一個「呼叫了寫入」就放行的話，第一個拿連線
+  // 比較慢時，後面的人會先排進資料庫的鎖佇列（ADR 0028）。
+  it('writes in arrival order when the activity row is busy and the first one is slow to reach the database', async () => {
+    await seedSeason({ name: getSeasonNameForDate(date), courts: 3 });
+    await seedActivity({ date });
+    const release = await holdActivityLock(date);
+    const connect = pg.Pool.prototype.connect as (this: pg.Pool, ...args: unknown[]) => unknown;
+    let slow = true;
+    vi.spyOn(pg.Pool.prototype, 'connect').mockImplementation(function (this: pg.Pool, ...args: unknown[]) {
+      // 有 callback 的是 pool.query；不帶參數的是 transaction 在拿連線
+      if (args.length > 0 || !slow) return connect.apply(this, args);
+      slow = false;
+      return sleep(300).then(() => connect.apply(this));
+    } as typeof pg.Pool.prototype.connect);
+    const bot = createTestBot();
+
+    const sent = ['user-alice', 'user-bob', 'user-carol'].map((userId) => bot.run('@Dobby +1', { userId }));
+    await sleep(800);
+    expect((await readRoster(date)).guests).toEqual([]);
+    await release();
+    await Promise.all(sent);
+
+    expect((await readRoster(date)).guests).toEqual([['Alice', 1], ['Bob', 1], ['Carol', 1]]);
   });
 });

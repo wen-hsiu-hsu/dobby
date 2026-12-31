@@ -1,8 +1,7 @@
 import { replyMessage } from '../../services/line/reply-service.js';
-import * as calendarRepo from '../../services/notion/calendar-repository.js';
 import * as seasonRepo from '../../services/db/season-repository.js';
-import { getCalendarOccupancy } from '../../services/notion/event-occupancy.js';
-import { withFreshCalendarEvent } from './with-fresh-calendar-event.js';
+import { occupancyOf } from '../../services/event-occupancy.js';
+import { writeActivity, replyStatus } from './write-activity.js';
 import { resolveTarget } from './target-resolver.js';
 import { calculateAddCapacity, calculateRemoveCapacity } from './capacity-calculator.js';
 import { parseRegistrationTarget } from './registration-parser.js';
@@ -11,7 +10,7 @@ import { logger } from '../../utils/logger.js';
 import { logOutcome, describeTargetRequest, type RegistrationOutcome } from './outcome-log.js';
 import { formatDate, getNextSaturday, getSeasonNameForDate } from '../../utils/date-utils.js';
 
-// Also the wrapper's context, so its event-not-found line shares this `${LOG_CONTEXT} outcome` message.
+// Also writeActivity's context, so its event-not-found line shares this `${LOG_CONTEXT} outcome` message.
 const LOG_CONTEXT = 'Registration handler';
 
 interface MessageEvent {
@@ -45,9 +44,8 @@ export async function handleRegistration(
   // Season of the event date (e.g. "2026-Q4"), not today's — see getSeasonNameForDate
   const seasonName = getSeasonNameForDate(nextSaturday);
   // Independent lookups, run in parallel; the "account not found" reply still takes precedence.
-  // withFreshCalendarEvent only catches errors once it takes over, so a failure here must be
-  // replied to here. Nothing is written yet, so "retry later" is safe. Keep withFreshCalendarEvent
-  // out of this try: a timeout after the mutation started may still write, and must never be answered with "retry".
+  // writeActivity only catches its own errors, so a failure here must be replied to here.
+  // Nothing is written yet, so "retry later" is safe.
   let resolved, activeSeason;
   try {
     [resolved, activeSeason] = await Promise.all([
@@ -82,108 +80,109 @@ export async function handleRegistration(
 
   const isSelfSeasonMember = activeSeason.members.some((m) => m.memberId === resolved.memberId);
 
-  await withFreshCalendarEvent(
+  const written = await writeActivity(
     event.replyToken,
-    nextSaturday,
     LOG_CONTEXT,
-    () => getCalendarOccupancy(nextSaturday, activeSeason),
-    async (occupancy) => {
-      const { event: freshEvent, season: freshSeason } = occupancy;
-
-      let result;
-      if (delta > 0) {
-        result = calculateAddCapacity(freshEvent, freshSeason, resolved.displayName, delta, isSelfSeasonMember, isAdmin);
-      } else {
-        result = calculateRemoveCapacity(freshEvent, resolved.displayName, delta, isSelfSeasonMember);
-      }
-
-      const lockedSummary = {
-        ...requestSummary,
-        isSelfSeasonMember,
-        resolvedVia: resolved.resolvedVia,
-        courts: occupancy.courts,
-        totalSlots: occupancy.totalSlots,
-        guestCountBefore: freshEvent.guests.length,
-      };
-
-      if (!result.canAdd) {
-        const outcome = rejectionOutcome(delta, freshEvent.isPaused);
-        logOutcome(LOG_CONTEXT, { outcome, ...lockedSummary }, targetDetail);
-        return {
-          date: nextSaturday,
-          headline: result.error ?? '操作失敗',
-          badgeColor: 'orange',
-          badgeIcon: FLEX_ICONS.banDark,
-          title: rejectionCardTitle(outcome),
-          subtitle: result.error ?? '操作失敗',
-          guests: freshEvent.guests,
-          totalSlots: occupancy.totalSlots,
-          presentSeasonMembers: occupancy.presentSeasonMembers,
-          guestFee: occupancy.season.guestFee,
-          absenteePageIds: freshEvent.absentees,
-        };
-      }
-
-      const updatedGuests = result.newGuests ?? [];
-      await calendarRepo.updateGuests(freshEvent.pageId, updatedGuests);
-
-      logOutcome(
-        LOG_CONTEXT,
-        {
-          outcome: delta > 0 ? 'added' : 'removed',
-          ...lockedSummary,
-          guestCountAfter: updatedGuests.length,
-          cappedAt: result.cappedAt,
-          targetDisplayName: resolved.displayName,
-        },
+    { date: nextSaturday, memberId: resolved.memberId },
+    (locked) => {
+      const capacity =
         delta > 0
-          // calculateAddCapacity appends new entries after the existing ones, in order.
-          ? { ...targetDetail, addedGuests: updatedGuests.slice(freshEvent.guests.length) }
-          : { ...targetDetail, removedGuests: result.removedGuests }
-      );
-
-      let headline: string;
-      let badgeColor: 'lime' | 'gray';
-      let badgeIcon: string;
-      let title: string;
-      let subtitle: string;
-      let newGuestCount = 0;
-      if (delta <= 0) {
-        headline = '取消報名成功 ✅';
-        badgeColor = 'gray';
-        badgeIcon = FLEX_ICONS.minusWhite;
-        title = '取消報名成功';
-        subtitle = `${resolved.displayName} 取消 ${result.removedGuests?.length ?? 0} 位`;
-      } else {
-        badgeColor = 'lime';
-        badgeIcon = FLEX_ICONS.checkDark;
-        title = '報名成功';
-        newGuestCount = updatedGuests.length - freshEvent.guests.length;
-        if (result.cappedAt !== undefined) {
-          headline = `報名成功 ✅（名額已達上限，僅報名 ${result.cappedAt} 位，您原本要求 ${delta} 位）`;
-          subtitle = `${resolved.displayName} 報名 ${result.cappedAt} 位（名額已滿，原本要求 ${delta} 位）`;
-        } else {
-          headline = '報名成功 ✅';
-          subtitle = `${resolved.displayName} 報名 ${delta} 位`;
-        }
-      }
-
-      return {
-        date: nextSaturday,
-        headline,
-        badgeColor,
-        badgeIcon,
-        title,
-        subtitle,
-        guests: updatedGuests,
-        newGuestCount,
-        totalSlots: occupancy.totalSlots,
-        presentSeasonMembers: occupancy.presentSeasonMembers,
-        guestFee: occupancy.season.guestFee,
-        absenteePageIds: freshEvent.absentees,
-      };
+          ? calculateAddCapacity(locked, activeSeason, delta, isAdmin)
+          : calculateRemoveCapacity(locked.ownGuests, resolved.displayName, delta);
+      const change =
+        'error' in capacity
+          ? undefined
+          : { type: delta > 0 ? ('addGuests' as const) : ('removeGuests' as const), count: capacity.count };
+      return { capacity, change };
     }
   );
+  if (!written) return;
+
+  const { before, after, decision } = written;
+  const { capacity } = decision;
+  const { courts, totalSlots, presentSeasonMembers } = occupancyOf(after, activeSeason);
+  const lockedSummary = {
+    ...requestSummary,
+    isSelfSeasonMember,
+    resolvedVia: resolved.resolvedVia,
+    courts,
+    totalSlots,
+    guestCountBefore: before.guests.length,
+  };
+  const card = {
+    date: nextSaturday,
+    guests: after.guests,
+    totalSlots,
+    presentSeasonMembers,
+    guestFee: activeSeason.guestFee,
+    absenteeNames: after.absentees,
+  };
+
+  if ('error' in capacity) {
+    const outcome = rejectionOutcome(delta, before.isPaused);
+    logOutcome(LOG_CONTEXT, { outcome, ...lockedSummary }, targetDetail);
+    await replyStatus(event.replyToken, LOG_CONTEXT, {
+      ...card,
+      headline: capacity.error,
+      badgeColor: 'orange',
+      badgeIcon: FLEX_ICONS.banDark,
+      title: rejectionCardTitle(outcome),
+      subtitle: capacity.error,
+      newGuestCount: 0,
+    });
+    return;
+  }
+
+  logOutcome(
+    LOG_CONTEXT,
+    {
+      outcome: delta > 0 ? 'added' : 'removed',
+      ...lockedSummary,
+      guestCountAfter: after.guests.length,
+      cappedAt: capacity.cappedAt,
+      targetDisplayName: resolved.displayName,
+    },
+    delta > 0
+      // New rows have the highest ids, so they are at the end of the list.
+      ? { ...targetDetail, addedGuests: after.guests.slice(before.guests.length) }
+      : { ...targetDetail, removedGuests: before.guests.filter((name) => !after.guests.includes(name)) }
+  );
+
+  let headline: string;
+  let badgeColor: 'lime' | 'gray';
+  let badgeIcon: string;
+  let title: string;
+  let subtitle: string;
+  let newGuestCount = 0;
+  if (delta <= 0) {
+    headline = '取消報名成功 ✅';
+    badgeColor = 'gray';
+    badgeIcon = FLEX_ICONS.minusWhite;
+    title = '取消報名成功';
+    subtitle = `${resolved.displayName} 取消 ${capacity.count} 位`;
+  } else {
+    badgeColor = 'lime';
+    badgeIcon = FLEX_ICONS.checkDark;
+    title = '報名成功';
+    newGuestCount = capacity.count;
+    if (capacity.cappedAt !== undefined) {
+      headline = `報名成功 ✅（名額已達上限，僅報名 ${capacity.cappedAt} 位，您原本要求 ${delta} 位）`;
+      subtitle = `${resolved.displayName} 報名 ${capacity.cappedAt} 位（名額已滿，原本要求 ${delta} 位）`;
+    } else {
+      headline = '報名成功 ✅';
+      subtitle = `${resolved.displayName} 報名 ${delta} 位`;
+    }
+  }
+
+  await replyStatus(event.replyToken, LOG_CONTEXT, {
+    ...card,
+    headline,
+    badgeColor,
+    badgeIcon,
+    title,
+    subtitle,
+    newGuestCount,
+  });
 }
 
 /**
@@ -202,7 +201,7 @@ function rejectionOutcome(delta: number, isPaused: boolean): RegistrationOutcome
 
 /**
  * 拒絕卡片的標題文字，依 rejectionOutcome() 的四種結果對應。跟 outcome log 共用同一個
- * outcome 值，避免「Notion 呼叫/log 判斷是這個分支，卡片標題卻用另一套邏輯」兩邊漂移。
+ * outcome 值，避免「log 判斷是這個分支，卡片標題卻用另一套邏輯」兩邊漂移。
  */
 function rejectionCardTitle(outcome: RegistrationOutcome): string {
   switch (outcome) {

@@ -12,7 +12,7 @@
 >
 > **Flex 卡共通檢查**（下面每個 Flex 項目都要看，各項只列額外重點）：iOS、Android、電腦版各看一次；標題照片與徽章／按鈕圖示正常顯示；按鈕送出的指令文字正確、bot 有照該指令回覆；推播通知和 `/logs` 顯示的是 altText 純文字（不是卡片 JSON 或空白）。所用圖示 2026-10-05 已確認 `https://wen-hsiu-hsu.github.io/dobby/flex/` 全部回 200。
 
-- [ ] 後台（`migration/hetzner`）的零打、請假名單跟 `@Dobby` 回覆一致：要等 bot 改讀 Postgres（計畫的 P5／P6）才能對照，現在 bot 還是讀 Notion。真手機操作已在 2026-12-31 測過
+- [ ] 後台（`migration/hetzner`）的零打、請假名單跟 `@Dobby` 回覆一致：bot 已讀寫 Postgres，可以對照了。真手機操作已在 2026-12-31 測過
 - [ ] 後台（`migration/hetzner`）的未繳名單跟 `@Dobby owe` 一致：要等 bot 改讀 Postgres（計畫的 P5）。P5 的欠費查詢要拿 `db/fixtures/owe-cases.sql` 跑，名字跟 `owe-cases.expected.json` 一樣
 - [ ] 全形 `＋`/`－` 符號 —— 程式碼已支援（`normalizeFullWidth()`），實際傳一次 `@Dobby ＋1` 驗證即可，不用改 code
 - [ ] 第一次正式 `display-name-update`（2026-09-28 週一 04:00）—— 到 `/logs` 排程分頁確認有跑完、更新筆數合理。USERS `groups` 殘留測試群組 ID 造成的 404 是預期的（見 `docs/overview.md`「從 n8n 遷移」）；2026-09-29 已清掉無關群組 ID，之後應少很多
@@ -32,10 +32,6 @@
 - [ ] 週報推播／`@Dobby next` Flex 卡（[ADR 0011](docs/adr/0011-weekly-status-flex-card.md)）：下 `@Dobby next` 即可，輸出應跟週日 09:00 推播一樣；一般成員下也回同一張卡，不再回「僅限管理員」
     - 正常週：灰底徽章＋`calendar-check-dark.png`、標題「本週打球」、副標題「不能到請喊聲」；當週場地數與季預設不同時副標題變「不能到請喊聲・本週 N 面場」、altText 場地行有「（本週調整）」；底部按鈕跟報名卡一致
     - 暫停週（活動類型設「打球暫停」）：只有這裡跟推播不同，推播只送「下週停打」一句；`next` 是灰底＋`ban-dark.png`、標題「本週活動暫停」；剩餘名額／進度條與三段內文都不見，改成一行灰字「本週因故暫停，恢復後另行公告」；沒有按鈕
-
-- [ ] 報名／請假逾時訊息與 `next` 處理中提醒（[ADR 0019](docs/adr/0019-members-verify-timeout-via-next.md)）：同一人用卡片按鈕連按約 12 次 `+1 零打`／`−1 零打`（每則佔鎖約 1 秒，要明顯快於每秒 1 則才會積到第 10 則以後；手打太慢）
-    - 排在後面、還沒開始的回「前面的操作處理較久，這次操作已排隊，會依序處理…」。「…可能已經完成…」只有逾時剛好落在某則執行中時才會出現，沒看到不算失敗
-    - 收到逾時後立刻下 `@Dobby next`：卡片後面多一則「⏳ 還有 N 筆報名／請假正在處理…」；全部跑完後再下一次，只剩卡片
 
 - [ ] `@Dobby season` 純文字＋Flex 卡（[ADR 0016](docs/adr/0016-season-announcement-flex-card.md)）：管理員下 `@Dobby season 2026Q4`，也從指令清單卡「下一季公告草稿」點一次
     - 第一則是純文字（`NEWS_TEMPLATE`），長按複製貼進 LINE 記事本換行正常，人數、日期是指定那一季
@@ -58,7 +54,7 @@
     - **可行性要用當下程式碼重新分析。** 2026-09-27 對照 commit `6e28250` 做過初步分析，結論沒寫進 repo，只留下規則書第 11 節的待確認事項；不要假設當時的判斷還成立。
     - **先把規則書第 11 節的待確認事項定案。** 那些是規則本身矛盾或定義不足，照目前文字寫不出唯一正確行為，不是實作細節。
     - **規則書第 9 節不是完整的資料庫清單。** 只列管理者要填的設定；成就解鎖紀錄、已結算的打球週、發話統計等系統狀態都沒列，要另外盤點。
-    - **對照 `CLAUDE.md` 慣例**：`replyMessage`、Notion rate limit（約 3 req/s）、讀取 → 計算 → 寫回用 `withMutex`。每則群組訊息都要判定成就，不能每則都打 Notion。
+    - **對照 `CLAUDE.md` 慣例**：`replyMessage`、Notion rate limit（約 3 req/s）、讀取 → 計算 → 寫回用活動列鎖（[ADR 0028](docs/adr/0028-row-lock-replaces-mutex.md)）。每則群組訊息都要判定成就，不能每則都打 Notion。
 
 ---
 
@@ -75,4 +71,12 @@
     - 推測二（沒驗證）：連鎖失敗。這支檔案沒有 `beforeEach`／`afterEach` 重設 mock，很多測試用 `vi.mocked(readRecentLogs).mockResolvedValueOnce(...)` 疊加假資料（第 100-107 行註解有疊加規則）。一個測試逾時，沒被消耗的 Once mock 會留給後面的測試，後面拿到錯的資料而失敗。
     - 如果要處理：先在更早的 commit 跑整套確認是否原本就有；再看失敗是「逾時」還是「斷言失敗」以分辨兩個推測。陷阱：不要只把 `testTimeout` 調大，推測二成立的話殘留 Once mock 仍會造成連鎖失敗。加 `beforeEach` 重設 mock 時注意檔案開頭 `vi.mock('../../utils/log-reader.js', ...)` 有一組預設假資料（第 13-87 行），很多測試依賴它，`vi.resetAllMocks()` 會清掉，要改用只清 Once 佇列的做法，或在 `beforeEach` 重設預設值。
 
-- [ ] **`logs.ai-summon.test` 和 `webhook.test` 跑整套測試時各偶發失敗過一次** —— `src/routes/__tests__/logs.ai-summon.test.ts:34`、`src/__tests__/webhook.test.ts:47`，兩支都用 supertest 起臨時伺服器，原因沒查，可能是本機埠衝突（推測）。
+- [ ] **用 supertest 的測試偶爾打到別的程式的伺服器**（`src/routes/__tests__/logs.test.ts:92-125` 的三個 helper、`src/routes/__tests__/logs.ai-summon.test.ts:34`、`src/__tests__/webhook.test.ts:47`）。不是產品 bug，只影響本機測試結果。
+    - 2026-12-31 確認過的機制：macOS 上 `request(app)` 的 `listen(0)`（不指定位址）可能拿到別的行程只綁在 `127.0.0.1` 的埠（本機的 Claude、Notion app 都有這種監聽），打 `127.0.0.1:<port>` 的請求由對方回應。用自己開的兩個伺服器重現過，約每 16,000 次 `listen(0)` 對一個被佔的埠撞一次。
+    - 症狀：一個 `expected 404 to be 200`，接著 `logs.test.ts` 同檔連掛十幾個（沒消耗掉的 `mockResolvedValueOnce` 留給後面的測試）。2026-12-31 整套跑約 25 次遇到 2 次；這兩次撞到誰沒有查，歸因是推測。`logs.ai-summon`、`webhook` 那兩次各一的失敗沒留輸出，是不是同一原因也是推測。
+    - 如果要處理：讓伺服器明確 `listen(0, '127.0.0.1')` 再交給 `request(server)`，測完關掉。陷阱：只加 `beforeEach` 重設 mock 能擋連鎖，擋不掉第一個 404。CI 的乾淨 runner 不太會遇到。
+
+- [ ] **整套測試在機器很忙時，用資料庫的測試成批失敗**（`src/test-utils/db-server.ts:30` 的 `connectionTimeoutMillis: 3000`、`src/services/db/pool.ts:11` 的 5000、vitest 預設 5 秒）。2026-12-31 本機 load average 約 23（另有其他 worktree 在跑 tsc）時遇到 1 次，之後同樣負載再跑 16 次沒重現，原因是推測。
+    - 失敗的是：`command-list.test.ts`、`target-resolver.test.ts`、`pool.test.ts` 整支（建庫連線 `timeout expired`）、`season-activity.test.ts` 的 `names guests after their host…`（5 秒逾時）、`registration-concurrency.test.ts` 的 `never oversells…`（7 成功、只有 2 個「名額不足」，名單本身沒超賣）。
+    - 最後那支不經號碼牌、30 個請求同時搶 10 條連線，推測其餘是等連線超過 5 秒回「系統錯誤」。斷言現在整包比對回覆種類，下次失敗看得到分佈。
+    - 如果要處理：先看分佈再決定。陷阱：不要為了測試調高正式的 pool 逾時。

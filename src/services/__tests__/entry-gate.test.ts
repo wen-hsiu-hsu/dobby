@@ -85,18 +85,49 @@ describe('entry gate', () => {
     await Promise.all([a, b]);
   });
 
-  it('lets the next ticket in as soon as enter() is called, not when the entered work settles', async () => {
+  it('holds the next ticket until the one ahead says it is in, not merely until enter() was called', async () => {
     const key = freshKey();
     const workA = deferred();
+    let enteredByA!: () => void;
     const enteredB = vi.fn();
 
-    const a = withEntryTicket(key, 1, () => enterInOrder(() => workA.promise));
+    const a = withEntryTicket(key, 1, () =>
+      enterInOrder((entered) => {
+        enteredByA = entered;
+        return workA.promise;
+      }),
+    );
+    const b = withEntryTicket(key, 2, () => enterInOrder(async () => enteredB()));
+
+    await flushMicrotasks();
+    expect(enteredB).not.toHaveBeenCalled();
+
+    // A is in (it holds the row lock) but its work has not finished: B may go.
+    enteredByA();
+    await b;
+    expect(enteredB).toHaveBeenCalledTimes(1);
+
+    workA.resolve();
+    await a;
+  });
+
+  it('lets the next ticket in when enter settles without saying it is in, even if its holder runs on', async () => {
+    const key = freshKey();
+    const reply = deferred();
+    const enteredB = vi.fn();
+
+    const a = withEntryTicket(key, 1, async () => {
+      await enterInOrder(async () => {
+        throw new Error('database down');
+      }).catch(() => {});
+      await reply.promise;
+    });
     const b = withEntryTicket(key, 2, () => enterInOrder(async () => enteredB()));
 
     await b;
     expect(enteredB).toHaveBeenCalledTimes(1);
 
-    workA.resolve();
+    reply.resolve();
     await a;
   });
 

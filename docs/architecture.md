@@ -35,37 +35,24 @@ parseCommand(text)
 
 ## Notion 資料層
 
-採用 Repository Pattern，每個資料庫對應一個 repository：
-
-```
-src/services/notion/
-├── notion-fetch.ts         ← REST API 底層封裝（notionGet, notionPost, notionPatch）
-├── property-helpers.ts     ← 讀寫各種 Notion property 型別的 helper
-├── event-occupancy.ts      ← 報名／請假寫入路徑的名額計算（活動狀態讀 Notion 行事曆）
-├── people-repository.ts    ← 人員清單（請假用的 page ID 和姓名）
-└── calendar-repository.ts  ← 行事曆
-```
-
-這一層只剩報名／請假在用（[members.md](members.md#季租身分和請假暫時的做法)）。
-
-（`@notionhq/client` 只被用來 import type，專案沒有 Notion SDK client 實例，一律走上面的 REST API 封裝。）
+bot 已經不讀寫 Notion。`src/services/notion/` 剩 `notion-fetch.ts`、`property-helpers.ts` 兩支沒有呼叫端的底層封裝，移除 Notion 時一起刪。
 
 ## Postgres 資料層
 
-成員（LINE 帳號和名冊）、公告、付款方式、季租、活動和欠費都讀 Postgres（報名／請假的寫入還在 Notion）。SQL 只寫在 `src/services/db/`（`check-conventions.sh` 會擋）：
+成員（LINE 帳號和名冊）、公告、付款方式、季租、活動、報名／請假和欠費都在 Postgres。SQL 只寫在 `src/services/db/`（`check-conventions.sh` 會擋）：
 
 ```
 src/services/db/
-├── pool.ts                       ← 連線池、query()；int8 轉 number、date 保持 'YYYY-MM-DD' 字串
+├── pool.ts                       ← 連線池、query()、transaction()；int8 轉 number、date 保持 'YYYY-MM-DD' 字串
 ├── member-repository.ts          ← 成員（docs/members.md）
 ├── announcement-repository.ts    ← 公告內文（解析在 src/services/markdown.ts）
 ├── payment-method-repository.ts  ← 付款方式
 ├── season-repository.ts          ← 季租資料和成員名單
-├── activity-repository.ts        ← 單場活動、一季的打球日
+├── activity-repository.ts        ← 單場活動、報名／請假的寫入（鎖活動列）、一季的打球日
 └── transaction-repository.ts     ← 欠費名單
 ```
 
-`src/services/event-occupancy.ts` 把活動和季資料合成名額（`next`、週報、AI 群組近況）。
+`src/services/event-occupancy.ts` 把活動和季資料合成名額（報名／請假、`next`、週報、AI 群組近況）。
 
 ## 自動回覆（已移除）
 
@@ -77,17 +64,17 @@ src/services/db/
 
 Webhook 收到 LINE 事件後，立即回傳 200，再非同步處理事件。
 
-**原因：** LINE 只等 bot 伺服器 2 秒，超過就記成 `request_timeout`（[Check webhook error statistics](https://developers.line.biz/en/docs/messaging-api/check-webhook-error-statistics/)）；Reply Token 也只保證在收到 webhook 後 1 分鐘內可用。指令處理常要好幾秒（多次 Notion 呼叫），同步處理完才回 200 會逾時，所以先回 200 再非同步處理。
+**原因：** LINE 只等 bot 伺服器 2 秒，超過就記成 `request_timeout`（[Check webhook error statistics](https://developers.line.biz/en/docs/messaging-api/check-webhook-error-statistics/)）；Reply Token 也只保證在收到 webhook 後 1 分鐘內可用。指令處理可能超過 2 秒（等列鎖、呼叫 LINE API），同步處理完才回 200 會逾時，所以先回 200 再非同步處理。
 
 LINE 的 webhook 重送（redelivery）預設關閉，本專案也沒有開啟（2026-09-29 在 LINE Developers Console 確認），而且決定不會打開，所以回應逾時或非 2xx 時 LINE **不會**重送。程式沒有用 `webhookEventId` 去重，同一事件送達兩次就會處理兩次；決定不做去重的理由和重新評估的條件見 [rejected-proposals.md](rejected-proposals.md)「用 `webhookEventId` 對 webhook 事件去重」。
 
-### In-Process Mutex
+### 活動列鎖與進鎖順序
 
-使用 Map-based 的記憶體 mutex，報名/請假以活動日期字串為 key（不是 Notion 頁面 ID，避免多一次查詢才能知道要鎖哪個 key）。成員記錄的建立和計數不用 mutex，靠資料庫的唯一限制和單句 `UPDATE`（[members.md](members.md#什麼時候建立)）。每次呼叫有 10 秒逾時（從呼叫 `withMutex` 起算，含排隊時間），但逾時只是呼叫端不再等待，已開始的工作仍在背景跑完，下一個排隊的呼叫也會等它真正結束才開始，還在排隊的任務之後也照常執行（見 `docs/adr/0002-mutex-timeout-does-not-cancel-task.md`）。報名／請假在呼叫 `withMutex` 前還有一道號碼牌閘門（`src/services/entry-gate.ts`）：收到訊息時就依序拿號碼，查完進鎖前的資料後，照號碼順序呼叫 `withMutex`，避免進鎖前查詢快慢不一讓順序對調（見 `docs/adr/0018-entry-gate-orders-lock-entry.md`）。
+報名／請假在一個 Postgres transaction 裡先用 `SELECT … FOR UPDATE` 鎖住當天的活動列，再讀名單、寫入；成員記錄的建立和計數靠唯一限制和單句 `UPDATE`（[members.md](members.md#什麼時候建立)）。10 秒內做不完就整筆 rollback（[ADR 0028](adr/0028-row-lock-replaces-mutex.md)）。開 transaction 前還有一道號碼牌閘門（`src/services/entry-gate.ts`）：收到訊息時依序拿號碼，前一號拿到列鎖後下一號才進去（[ADR 0018](adr/0018-entry-gate-orders-lock-entry.md)）。行為細節見 [registration.md](registration.md#列鎖與逾時)。
 
-**原因：** 單一 server 不需要 Redis。任何「讀取 → 計算 → 寫回」的操作都需要這個原子性，避免並發覆蓋。
+**原因：** 任何「讀取 → 計算 → 寫回」都需要原子性。鎖在資料庫裡，後台改同一場活動時也排同一把鎖。
 
-**限制：** mutex 狀態只存在記憶體，重啟時排隊中的呼叫會遺失，只影響重啟當下正在處理的請求（接受）。多 instance 部署需改用 Redis。
+**限制：** 閘門的號碼只存在記憶體，只保證單一 bot 程序內的順序。
 
 ### Zod 環境變數驗證
 

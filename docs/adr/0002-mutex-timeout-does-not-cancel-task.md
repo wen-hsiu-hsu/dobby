@@ -1,6 +1,8 @@
 # withMutex 逾時只影響呼叫端等待，不會取消已開始的背景任務
 
 > 後續變更：見 [ADR 0019](0019-members-verify-timeout-via-next.md)（逾時回覆依任務開始了沒分成兩種，並引導成員用 `@Dobby next` 自己確認結果）
+>
+> 後續變更：見 [ADR 0028](0028-row-lock-replaces-mutex.md)（`withMutex` 移除，逾時改成 rollback、什麼都沒寫入）
 
 `src/services/mutex.ts` 的 `withMutex(key, fn)` 對同一個 key 的呼叫做 FIFO 排隊，確保報名/請假這類「讀取 → 計算 → 寫回」Notion 的操作互斥。每次呼叫有 10 秒逾時，從呼叫 `withMutex` 那一刻起算，**包含排隊等前一個任務的時間**，不是只算 `fn()` 本身。逾時**不會**讓已經開始的 `fn()` 停止執行——它只影響「這次呼叫的呼叫端等多久」，`fn()` 仍在背景跑到真正完成，佇列裡下一個排隊的呼叫也會等到它真正完成才開始，不會因為呼叫端逾時就提早搶跑。逾時當下還在排隊、`fn()` 還沒開始的任務，預設之後也會照常執行；呼叫端傳了 `{ cancelIfNotStarted: true }` 才會直接跳過（見下方「例外：還沒開始的任務可以取消」）。
 

@@ -2,9 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createTestBot } from '../test-utils/index.js';
 import { ALICE, BOB, seedAnnouncements, seedMembers, useTestDatabase } from '../test-utils/database.js';
 
-vi.mock('../services/notion/notion-fetch.js');
 vi.mock('../config/line.js');
-vi.mock('../services/mutex.js');
 
 useTestDatabase();
 beforeEach(() => seedMembers(ALICE, BOB));

@@ -1,6 +1,6 @@
 # Notion 資料庫說明
 
-Dobby 只剩報名／請假還讀寫 Notion，用行事曆和人員清單兩個資料庫（`.env` 的 `NOTION_DB_*`）。USERS、季租承租紀錄、收支明細和「所有公告」bot 已不讀，只是匯入來源（見下方；`NOTION_DB_SEASON` 在移除 Notion 之前仍是必填）。欄位型別、公式原文、relation 配對見 `schemas/` 的 JSON（產生方式見文末「更新 Schema」）。
+bot 已經不讀寫 Notion。這些資料庫只是匯入 Postgres 的來源（見下方；`.env` 的 `NOTION_DB_*` 在移除 Notion 之前仍是必填）。欄位型別、公式原文、relation 配對見 `schemas/` 的 JSON（產生方式見文末「更新 Schema」）。
 
 頁面怎麼擺、管理員在哪些視圖看哪些欄位，見文末「頁面樹與視圖」。換掉 Notion 的評估見 [migration-evaluation.md](migration-evaluation.md)。
 
@@ -27,9 +27,8 @@ bot 已不讀寫這個資料庫：LINE 帳號和名冊在 Postgres 的 `members`
 ## 人員清單（People List）
 
 **環境變數：** `NOTION_DB_PEOPLE`
-**Repository：** `src/services/notion/people-repository.ts`
 
-所有球員的名冊。bot 只在兩個地方讀：請假時依姓名查 page ID（[members.md](../members.md#季租身分和請假暫時的做法)）、組狀態卡時用 page ID 查請假人姓名（`findNamesByPageIds()`，逐筆 GET、間隔 400ms）。
+所有球員的名冊。bot 不讀，匯入腳本灌進 `members`（[members.md](../members.md)）。
 
 | 欄位 | 用途 |
 |------|------|
@@ -79,20 +78,19 @@ bot 已不讀寫這個資料庫：LINE 帳號和名冊在 Postgres 的 `members`
 ## 行事曆（Calendar）
 
 **環境變數：** `NOTION_DB_CALENDAR`
-**Repository：** `src/services/notion/calendar-repository.ts`
 
-每週打球活動的紀錄，是報名系統的核心。
+每週打球活動的紀錄。bot 不讀寫，匯入腳本灌進 `activities`、`guests`、`leaves`。
 
 | 欄位 | 用途 |
 |------|------|
 | `時間` | 活動日期（通常是週六），報名系統以此欄位查詢當週活動。⚠️ 不要跟 `名稱`（title 欄位，內容通常也是日期字串）搞混，查詢用的是 `時間` |
-| `請假人` | Relation，關聯至「人員清單」（雙向，對應人員清單的 `📅 行事曆`），記錄本週請假的季租球員。⚠️ `updateAbsentees` 是整包覆寫（非增量 patch），而 Notion 頁面上的 relation 只給前 25 筆：讀到 25 筆以上時 `pageToEvent()` 直接丟錯（使用者收到「系統錯誤」），不拿可能被截斷的清單寫回去。不要用其他管道拼湊這個陣列 |
-| `零打` | Multi-select，記錄本週補位名單（guest 名稱字串）。⚠️ multi_select 的選項用名稱去重，陣列裡出現重複字串會被 Notion 靜默合併成一筆、無聲遺失資料，寫入前必須確保完整清單裡沒有重複字串，見 `docs/adr/0004-guest-name-must-be-globally-unique.md` |
-| `類型` | 若為「打球暫停」，這週當成不打球：`+N` 被拒、`假`／`銷假` 不寫入（[registration.md](../registration.md#請假邏輯)）。週報、`next`、公告日期看的是 Postgres 的 `activities.type` |
+| `請假人` | Relation，關聯至「人員清單」（雙向，對應人員清單的 `📅 行事曆`），記錄本週請假的季租球員。⚠️ Notion 頁面上的 relation 只給前 25 筆 |
+| `零打` | Multi-select，記錄本週補位名單（guest 名稱字串） |
+| `類型` | 若為「打球暫停」，這週當成不打球（匯入成 `activities.type`，行為見 [registration.md](../registration.md#請假邏輯)） |
 | `名稱` | title，內容通常是日期字串。bot 不讀，但這是管理員看月曆視圖的主欄位 |
 | `詳細內容` | 手動備註，bot 不讀；月曆視圖會顯示 |
 | `季度` | Relation，季租承租紀錄 `打球日` 的反向欄位（每頁限 1 季）。匯入腳本用它決定活動的季 |
-| `場地數` | 本週場地數，**優先於**季租承租紀錄的預設場地數，留空則用季預設（`capacity-calculator.ts` 的 `resolveCourts()`）。報名擋名額、請假／銷假回覆（讀這個欄位）、週報與 `next`（讀 Postgres 的 `activities.courts`）全部走同一個 `resolveCourts()`，不要在別處直接讀 `season.courts` 算名額（理由見 [ADR 0007](../adr/0007-calendar-courts-fallback-in-one-place.md)）。只接受正整數，0／負數／小數視為未填——本週不打請用 `類型`=「打球暫停」。⚠️ 若換季時是批次複製舊頁面，舊值會一起帶過來，若新一季季預設改了，記得一併改這欄或清空，否則會靜默沿用舊值（週報的「場地：N 面（本週調整）」可幫忙發現） |
+| `場地數` | 本週場地數，匯入成 `activities.courts`（留空用季預設，見 [ADR 0007](../adr/0007-calendar-courts-fallback-in-one-place.md)） |
 
 `零打` 欄位的命名規則見 [registration.md](../registration.md#guest-命名規則)。
 

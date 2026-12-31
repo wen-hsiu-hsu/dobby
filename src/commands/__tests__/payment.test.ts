@@ -7,9 +7,7 @@ import { BADGE_COLORS } from '../flex-card-parts.js';
 import { FLEX_ICONS } from '../../config/flex-assets.js';
 import { heroTitleOf } from './name-list-nav.js';
 
-vi.mock('../../services/notion/notion-fetch.js');
 vi.mock('../../config/line.js');
-vi.mock('../../services/mutex.js');
 vi.mock('../../utils/logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
