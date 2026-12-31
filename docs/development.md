@@ -70,7 +70,7 @@ Flex 卡片的圖片在本機開發時一樣讀正式的 GitHub Pages（`src/con
 
 ## 資料庫與後台（Notion 遷移中）
 
-`migration/hetzner` 分支把資料搬到 Postgres，後台是 `admin/` 的 Laravel＋Filament（[ADR 0026](adr/0026-postgres-filament-on-hetzner.md)）。schema 由 `admin/database/migrations/` 管，bot 不改 schema；`db/schema.sql` 是它的 dump，給不裝 PHP 的地方建表用。本機不用裝 PHP 或 psql，全部在 docker 裡跑。bot 目前還沒讀這個資料庫。
+`migration/hetzner` 分支把資料搬到 Postgres，後台是 `admin/` 的 Laravel＋Filament（[ADR 0026](adr/0026-postgres-filament-on-hetzner.md)）。schema 由 `admin/database/migrations/` 管，bot 不改 schema；`db/schema.sql` 是它的 dump，給不裝 PHP 的地方建表用。本機不用裝 PHP 或 psql，全部在 docker 裡跑。bot 目前還沒讀這個資料庫。把 Notion 的資料匯進來並對帳，見 [`scripts/migrate-from-notion/README.md`](../scripts/migrate-from-notion/README.md)。
 
 第一次（在 repo 根目錄）：
 
