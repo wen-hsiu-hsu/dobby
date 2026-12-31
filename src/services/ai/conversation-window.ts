@@ -5,7 +5,7 @@ export type { Entry };
 
 const MAX_ENTRIES = 200;
 const MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
-// trackUser stores the userId as the Custom Name when LINE returns no profile.
+// trackUser stores the userId as the LINE display name when LINE returns no profile.
 const LINE_USER_ID = /^U[0-9a-f]{32}$/i;
 
 export function addToWindow(groupId: string, entry: Entry): void {

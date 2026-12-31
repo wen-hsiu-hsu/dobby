@@ -1,6 +1,6 @@
 import type { messagingApi } from '@line/bot-sdk';
 import * as announcementRepo from '../services/db/announcement-repository.js';
-import { findAdmin } from '../services/notion/users-repository.js';
+import { findAdmin } from '../services/db/member-repository.js';
 import { blocksToText } from '../services/markdown.js';
 import { replyMessage } from '../services/line/reply-service.js';
 import { logger } from '../utils/logger.js';
@@ -32,7 +32,7 @@ export async function handleIntroduce(
     if (admin) {
       substitution['MANAGER'] = {
         type: 'mention',
-        mentionee: { type: 'user', userId: admin.userId },
+        mentionee: { type: 'user', userId: admin.lineUserId },
       };
     }
 

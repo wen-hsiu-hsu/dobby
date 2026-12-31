@@ -11,9 +11,6 @@ vi.mock('../../utils/log-upload.js', () => ({
   getR2SyncStatus: getR2SyncStatusMock,
 }));
 
-vi.mock('../../schedulers/read-cache-refresh.js', () => ({
-  clearAndReloadReadCaches: vi.fn().mockResolvedValue({ users: 33, people: 41 }),
-}));
 
 vi.mock('../../utils/log-reader.js', () => ({
   MAX_WINDOW_DAYS: 7,
@@ -92,7 +89,6 @@ vi.mock('../../utils/log-reader.js', () => ({
 }));
 
 import { readRecentLogs } from '../../utils/log-reader.js';
-import { clearAndReloadReadCaches } from '../../schedulers/read-cache-refresh.js';
 import { createLogsRouter } from '../logs.js';
 
 async function getLogsHtml(): Promise<string> {
@@ -1451,7 +1447,7 @@ describe('createLogsRouter', () => {
       expect(text.trim().split('\n')[0]!.endsWith('\t[排程/完成]\tRead cache refresh complete')).toBe(true);
     });
 
-    it('folds AI group status refreshes into the read cache run, but not holiday refreshes or failures', async () => {
+    it('folds AI group status refreshes into their own run, but not holiday refreshes or failures', async () => {
       const at = (minute: number) => Date.UTC(2024, 0, 1, 0, minute, 0);
       vi.mocked(readRecentLogs).mockResolvedValueOnce([
         { level: 30, time: at(0), msg: 'AI group status refresh complete', status: '這週六場地暫停，不打球。', reqId: 'status-ok' },
@@ -1461,7 +1457,7 @@ describe('createLogsRouter', () => {
 
       const html = await getLogsHtml();
 
-      expect(html).toMatch(/data-key="status-ok"[^>]*data-merge="read-cache-refresh"/);
+      expect(html).toMatch(/data-key="status-ok"[^>]*data-merge="group-status-refresh"/);
       expect(html).not.toMatch(/data-key="status-bad"[^>]*data-merge=/);
       expect(html).not.toMatch(/data-key="holiday-ok"[^>]*data-merge=/);
     });
@@ -1713,30 +1709,7 @@ describe('createLogsRouter', () => {
     });
   });
 
-  // 頁首「清除快取」按鈕（ADR 0020）
-  describe('POST /read-cache/clear', () => {
-    const app = () => {
-      const a = express();
-      a.use('/logs', createLogsRouter('/unused/because/reader/is/mocked'));
-      return a;
-    };
-
-    it('rejects a request without the logs token and does not clear anything', async () => {
-      vi.mocked(clearAndReloadReadCaches).mockClear();
-
-      const res = await request(app()).post('/logs/read-cache/clear');
-
-      expect(res.status).toBe(401);
-      expect(clearAndReloadReadCaches).not.toHaveBeenCalled();
-    });
-
-    it('clears and reloads the caches, returning the reloaded counts', async () => {
-      const res = await request(app()).post('/logs/read-cache/clear').query({ token: process.env['LOGS_ACCESS_TOKEN'] });
-
-      expect(res.status).toBe(200);
-      expect(res.body).toEqual({ users: 33, people: 41 });
-    });
-
+  describe('page scripts', () => {
     // 前端 JS 寫在 TS template literal 裡，跳脫寫錯（例如 regex 的 `\/` 被吃成 `/`）整頁的 script 都會
     // 語法錯誤，字串比對測不出來，所以實際解析一次。
     it('renders page scripts that parse', async () => {
@@ -1745,12 +1718,6 @@ describe('createLogsRouter', () => {
 
       expect(scripts.length).toBeGreaterThan(0);
       for (const script of scripts) expect(() => new vm.Script(script)).not.toThrow();
-    });
-
-    it('puts the button right after #mask-btn', async () => {
-      const html = await getLogsHtml();
-
-      expect(html).toMatch(/<button id="mask-btn"[^\n]*\n\s*<button id="cache-btn" onclick="clearReadCache\(\)"/);
     });
   });
 });

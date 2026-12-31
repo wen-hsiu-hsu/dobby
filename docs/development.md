@@ -28,7 +28,7 @@ npm run dev
 - 本機啟動時一樣會開排程（`src/index.ts` 的 `startWeeklyPush()`／`startDisplayNameUpdate()` 不看 `NODE_ENV`）。如果本機剛好在週日 09:00 開著，`DOBBY_GROUP_IDS` 又是正式群組，正式群組會收到第二份週報，也會多用掉正式 channel 的 push 額度。
 - 一個 channel 只能設一個 Webhook URL，拿正式 channel 接 ngrok 會把正式 bot 的流量整個搶走。
 
-因為 Notion 是正式的、LINE 是測試的，測試群組的成員一發言或加入群組，就會在正式的 USERS 建 row、在人員清單自動建一頁（見 `docs/notion/databases.md`），USERS 的 `groups` 欄位也會混進測試群組 ID。這些不會自己清掉；人員清單多出來的頁面會出現在管理員維護名冊時，需要的話手動刪除。
+Notion 是正式的、LINE 是測試的：在測試群組報名、請假會寫進正式的行事曆。成員記錄（[`members`](members.md)）寫在本機的 Postgres，不會動到正式資料。
 
 ## 用 Docker + ngrok 本地開發（固定網址接真實 LINE）
 
@@ -103,9 +103,9 @@ dc up -d db admin
 - **零打**：在活動頁選代報的成員，一次一位。顯示名跟 bot 同一套（[registration.md](registration.md#guest-命名規則)），季度依活動日判斷。同一人有多位時，不管按哪一列刪除，刪掉的都是編號最大的那位。
 - **請假**：只能選活動日那一季、還沒請假的季租成員。
 - **打球暫停**：不能新增零打和請假（跟 bot 一樣，管理員也不行）；已經有的可以刪。
-- **成員合併**：在要消失的那位的頁面按「合併到另一位成員」。LINE 帳號、零打、請假、季租報名、收支搬到選的成員，原本那列刪掉。名冊名以選的成員為準（他沒有才沿用原本的）；兩邊都有 LINE 帳號時只留要消失那位的。同一季或同一場兩邊都有的，只留一筆；零打每一位都保留，接在後面編號。任一邊是管理員，合併後就是管理員；只有一邊是時，確認框會提醒。成員編輯頁保存前會比對開頁時的名冊名、管理員、LINE 帳號，期間被合併或別處改過就擋下，要重新整理再改，免得用舊值蓋掉。
+- **成員合併**：在要消失的那位的頁面按「合併到另一位成員」（把新的 LINE 帳號連到名冊上的人，就是在新帳號那頁操作，見 [members.md](members.md#管理員把-line-帳號連到名冊上的人)）。LINE 帳號、零打、請假、季租報名、收支搬到選的成員，原本那列刪掉。名冊名以選的成員為準（他沒有才沿用原本的）；兩邊都有 LINE 帳號時只留要消失那位的。同一季或同一場兩邊都有的，只留一筆；零打每一位都保留，接在後面編號。任一邊是管理員，合併後就是管理員；只有一邊是時，確認框會提醒。成員編輯頁保存前會比對開頁時的名冊名、管理員、LINE 帳號，期間被合併或別處改過就擋下，要重新整理再改，免得用舊值蓋掉。
 - **名冊名**：沒有 LINE 名稱的成員不能清空。
-- 後台沒有「新增成員」：成員由 bot 在第一次發言時建立（遷移完成前由匯入腳本灌入）。
+- 後台沒有「新增成員」：成員由 bot 在第一次發言或加入群組時建立（[members.md](members.md)），名冊上原有的人由匯入腳本灌入。
 
 ## 環境變數
 
@@ -116,7 +116,6 @@ dc up -d db admin
 | `LINE_CHANNEL_SECRET` | ✅ | LINE channel secret |
 | `LINE_CHANNEL_ACCESS_TOKEN` | ✅ | LINE channel access token |
 | `NOTION_API_KEY` | ✅ | Notion Integration token |
-| `NOTION_DB_USERS` | ✅ | USERS 資料庫 ID |
 | `NOTION_DB_CALENDAR` | ✅ | 行事曆資料庫 ID |
 | `NOTION_DB_PEOPLE` | ✅ | 人員清單資料庫 ID |
 | `NOTION_DB_SEASON` | ✅ | 季租承租紀錄資料庫 ID |

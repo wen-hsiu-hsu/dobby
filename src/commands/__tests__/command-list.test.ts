@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import type { messagingApi } from '@line/bot-sdk';
 import { createTestBot } from '../../test-utils/create-test-bot.js';
 import { replyText } from '../../test-utils/index.js';
@@ -6,30 +6,14 @@ import { buildCommandListBubble, buildCommandListAltText } from '../command-list
 import { getCurrentSeasonName, getNextSeasonName, parseSeasonInput } from '../../utils/date-utils.js';
 import { parseCommand } from '../command-parser.js';
 import { CommandType } from '../../types/commands.js';
+import { ALICE, BOB, seedMembers, useTestDatabase } from '../../test-utils/database.js';
 
 vi.mock('../../services/notion/notion-fetch.js');
 vi.mock('../../config/line.js');
 vi.mock('../../services/mutex.js');
 
-const adminUsers = {
-  results: [
-    {
-      id: 'user-page-1',
-      object: 'page',
-      properties: {
-        user_id: { type: 'title', title: [{ plain_text: 'admin-user', type: 'text' }] },
-        'Custom Name': { type: 'rich_text', rich_text: [] },
-        'Registered name': { type: 'relation', relation: [{ id: 'person-1' }], has_more: false },
-        is_admin: { type: 'checkbox', checkbox: true },
-        message_counts: { type: 'number', number: 0 },
-        groups: { type: 'multi_select', multi_select: [] },
-        'multi-chat': { type: 'multi_select', multi_select: [] },
-      },
-    },
-  ],
-  has_more: false,
-  next_cursor: null,
-};
+useTestDatabase();
+beforeEach(() => seedMembers(ALICE, BOB));
 
 /** 卡片上所有可點元件送出的指令文字，依畫面順序（深度優先走訪 box）。 */
 function actionTexts(component: unknown): string[] {
@@ -50,7 +34,8 @@ describe('command-list', () => {
   it('computes next season in Asia/Taipei: UTC 12/31 16:30 is already 1/1 in Taipei → 2027Q2', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-31T16:30:00Z'));
-    const bot = createTestBot({ users: adminUsers });
+    await seedMembers({ lineUserId: 'admin-user', isAdmin: true });
+    const bot = createTestBot();
     const messages = await bot.run('@Dobby command', { userId: 'admin-user' });
 
     expect(actionTexts(bodyOf(messages[0]!))).toContain('@Dobby season 2027Q2');
@@ -79,7 +64,8 @@ describe('command-list', () => {
   });
 
   it('adds the admin section for admins, with the season-draft button pointing at next quarter', async () => {
-    const bot = createTestBot({ users: adminUsers });
+    await seedMembers({ lineUserId: 'admin-user', isAdmin: true });
+    const bot = createTestBot();
     const messages = await bot.run('@Dobby command', { userId: 'admin-user' });
 
     // 季度邊界另有固定時間的測試；這裡只確認 handler 把「今天的下一季」接到按鈕上

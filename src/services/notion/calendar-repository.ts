@@ -12,7 +12,7 @@ import { getFullRelation } from './paginated-relation.js';
 import { queryAlignedToIds } from './reverse-relation-query.js';
 import { withPurpose } from '../../utils/request-context.js';
 import { logger } from '../../utils/logger.js';
-import type { CalendarEvent, SeasonRecord } from '../../types/notion-models.js';
+import type { CalendarEvent, SeasonRecord } from '../../types/models.js';
 import type { PageObjectResponse } from '@notionhq/client/build/src/api-endpoints.js';
 
 // 場地數只接受正整數；0／負數／小數視為未填（null），讓容量計算 fallback 到當季預設。

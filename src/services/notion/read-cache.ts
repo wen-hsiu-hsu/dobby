@@ -9,7 +9,7 @@ import { logger } from '../../utils/logger.js';
  * 結果就丟掉不存，避免寫入前讀到的舊資料蓋回快取。寫入前後都要失效：寫入前失效，讓寫入
  * 期間的讀取改查 Notion；寫入後再失效，丟掉寫入期間開始、可能讀到舊值的那些讀取結果。
  *
- * `null`（查無）一律不存：查無的對象之後可能被建立（例如新使用者的 USERS 頁由 trackUser 建立）。
+ * `null`（查無）一律不存：查無的對象之後可能被建立。
  */
 export class ReadCache<V> {
   private entries = new Map<string, { value: V; fetchedAt: number; readSeq: number }>();
@@ -23,8 +23,7 @@ export class ReadCache<V> {
   /**
    * @param name log 用的快取名稱
    * @param maxAgeMs 超過這個年齡的項目視同沒有；定時重載失敗時，這是資料最舊的上限
-   * @param versionKey 寫入時用來辨識「同一筆資料」的 key。USERS 以 userId 查詢、以 pageId 寫入，
-   *   兩者不同，所以失效要用 pageId 比對
+   * @param versionKey 寫入時用來辨識「同一筆資料」的 key（查詢的 key 不一定等於寫入用的 key）
    */
   constructor(
     private readonly name: string,
@@ -103,7 +102,7 @@ export class ReadCache<V> {
   }
 
   /**
-   * `/logs` 的「清除快取」按鈕和測試用。不重設序號，並記下清除時的序號：清除前就開始、清除後
+   * 測試用。不重設序號，並記下清除時的序號：清除前就開始、清除後
    * 才完成的查詢或整表重載，結果不能存回來。
    */
   clear(): void {
@@ -139,8 +138,7 @@ function cloneOrNull<V>(value: V | null): V | null {
 const registry = new Set<{ clear(): void }>();
 
 /**
- * 清空所有快取。`/logs` 的「清除快取」按鈕經 `clearAndReloadReadCaches`（schedulers/read-cache-refresh.ts）
- * 呼叫；測試在每個測試前呼叫（`src/test-utils/setup.ts`），避免測試之間互相污染。
+ * 清空所有快取。測試在每個測試前呼叫（`src/test-utils/setup.ts`），避免測試之間互相污染。
  */
 export function clearAllReadCaches(): void {
   for (const cache of registry) cache.clear();

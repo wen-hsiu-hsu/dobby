@@ -1,32 +1,16 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createTestBot } from '../../test-utils/create-test-bot.js';
 import { replyText } from '../../test-utils/index.js';
 import { cardHeroSummary } from '../registration/__tests__/card-nav.js';
 import * as mutex from '../../services/mutex.js';
+import { ALICE, BOB, seedMembers, useTestDatabase } from '../../test-utils/database.js';
 
 vi.mock('../../services/notion/notion-fetch.js');
 vi.mock('../../config/line.js');
 vi.mock('../../services/mutex.js');
 
-const adminUsers = {
-  results: [
-    {
-      id: 'user-page-1',
-      object: 'page',
-      properties: {
-        user_id: { type: 'title', title: [{ plain_text: 'admin-user', type: 'text' }] },
-        'Custom Name': { type: 'rich_text', rich_text: [] },
-        'Registered name': { type: 'relation', relation: [{ id: 'person-1' }], has_more: false },
-        is_admin: { type: 'checkbox', checkbox: true },
-        message_counts: { type: 'number', number: 0 },
-        groups: { type: 'multi_select', multi_select: [] },
-        'multi-chat': { type: 'multi_select', multi_select: [] },
-      },
-    },
-  ],
-  has_more: false,
-  next_cursor: null,
-};
+useTestDatabase();
+beforeEach(() => seedMembers(ALICE, BOB));
 
 describe('next-event', () => {
   it('shows members the same card as admins, with nothing else when no task is pending', async () => {
@@ -63,7 +47,8 @@ describe('next-event', () => {
   });
 
   it('shows the same status card as the weekly push for admin without query params', async () => {
-    const bot = createTestBot({ users: adminUsers });
+    await seedMembers({ lineUserId: 'admin-user', isAdmin: true });
+    const bot = createTestBot();
     const messages = await bot.run('@Dobby next', { userId: 'admin-user' });
 
     expect(messages[0]?.type).toBe('flex');

@@ -1,140 +1,47 @@
 import { logger } from '../utils/logger.js';
-import * as usersRepo from './notion/users-repository.js';
-import * as peopleRepo from './notion/people-repository.js';
+import * as memberRepo from './db/member-repository.js';
 import { getProfile } from './line/profile-service.js';
-import { withMutex } from './mutex.js';
-import type { NotionUser } from '../types/notion-models.js';
 
 type TrackContext = { groupId?: string; multiChatId?: string };
 
-interface TrackOptions {
-  knownUser?: NotionUser | null;
-  // undefined = not looked up yet; null = looked up but unavailable (don't retry).
-  displayName?: string | null;
-  countMessage: boolean;
-}
-
 /** Never rejects, so callers can fire-and-forget or await it. */
-export function trackUser(
-  userId: string,
-  context: TrackContext,
-  knownUser?: NotionUser | null
-): Promise<void> {
-  return _trackUserAsync(userId, context, { knownUser, countMessage: true }).catch((err) =>
+export function trackUser(userId: string, context: TrackContext): Promise<void> {
+  return record(userId, context, true).catch((err) =>
     logger.warn({ err, userId }, 'User tracking failed (non-blocking)')
   );
 }
 
-/**
- * Joining isn't a message, so message_counts is left alone. Shares trackUser()'s
- * mutex key, so a join immediately followed by a first message can't create two pages.
- */
+/** Joining isn't a message, so message_count is left alone. */
 export async function trackJoinedMember(
   userId: string,
   context: TrackContext,
   displayName: string | null
 ): Promise<void> {
-  await _trackUserAsync(userId, context, { displayName, countMessage: false });
+  await record(userId, context, false, displayName);
 }
 
-async function resolveNewUserName(userId: string, context: TrackContext, displayName: string | null | undefined): Promise<string> {
-  if (displayName !== undefined) return displayName ?? userId;
-  // Without a groupId this is the friend-profile lookup, same as member-joined-handler.
-  const profile = await getProfile(userId, context.groupId);
-  return profile?.displayName ?? userId;
-}
-
-/**
- * `personLink` 是寫進「New user created」摘要 log 的結果，同名略過和建立失敗都沒有
- * personPageId，只看有沒有 pageId 分不出是哪一種，所以回傳時明確標出來。
- */
-type PersonLinkResult =
-  | { personLink: 'created'; personPageId: string }
-  | { personLink: 'same-name-skipped' }
-  | { personLink: 'failed' };
-
-/**
- * Never links to an existing same-name person: it could be a different player, and the
- * link would hand the new user that player's season membership and leave rights.
- * Failures don't block the USERS write; the user just stays unlinked (no retry, since
- * they're no longer "new" next time).
- */
-async function createPersonForNewUser(userId: string, name: string): Promise<PersonLinkResult> {
-  try {
-    const sameName = await peopleRepo.findByName(name);
-    if (sameName) {
-      logger.warn({ userId, personPageId: sameName.pageId }, 'People list already has this name, skipped auto-link');
-      return { personLink: 'same-name-skipped' };
-    }
-    return { personLink: 'created', personPageId: (await peopleRepo.create(name)).pageId };
-  } catch (err) {
-    logger.warn({ err, userId }, 'Failed to create people record for new user (non-blocking)');
-    return { personLink: 'failed' };
-  }
-}
-
-async function _trackUserAsync(
+/** `displayName`: undefined = not looked up yet; null = looked up but unavailable (don't retry). */
+async function record(
   userId: string,
   context: TrackContext,
-  options: TrackOptions
+  isMessage: boolean,
+  displayName?: string | null
 ): Promise<void> {
-  const key = `user-track-${userId}`;
-  const { knownUser } = options;
+  const sighting = { groupId: context.groupId, roomId: context.multiChatId, isMessage };
+  if (await memberRepo.recordSighting(userId, sighting)) return;
 
-  // `knownUser` is a snapshot the caller took (e.g. for an admin check) before this call
-  // reached the mutex, so it's never used as-is: another trackUser()/trackJoinedMember()
-  // for the same userId may have written groups/multiChats/message_counts since, and
-  // computing this update from the snapshot would clobber that write (message_counts is
-  // written as an absolute value). Whether anything is "locked" can't tell us it's safe:
-  // a write keeps running after its caller timed out, and an earlier write may have
-  // finished between the snapshot read and this call. So always re-read inside the lock.
-  // The snapshot only saves the userId query when the page is already known; a null
-  // snapshot is re-queried, since a page may have been created meanwhile. (ADR 0017)
-  await withMutex(key, async () => {
-    const reread = knownUser ? await usersRepo.findByPageId(knownUser.pageId) : null;
-    const existing = reread ?? (await usersRepo.findByUserId(userId, 'track-user'));
-
-    if (!existing) {
-      const customName = await resolveNewUserName(userId, context, options.displayName);
-      const created = await usersRepo.create(userId, customName, options.countMessage ? 1 : 0);
-      const updates: Parameters<typeof usersRepo.update>[1] = {};
-      if (context.groupId) updates.groups = [context.groupId];
-      if (context.multiChatId) updates.multiChats = [context.multiChatId];
-      const person = await createPersonForNewUser(userId, customName);
-      if (person.personLink === 'created') updates.registeredPersonPageId = person.personPageId;
-      if (Object.keys(updates).length > 0) {
-        await usersRepo.update(created.pageId, updates);
-      }
-      // 建 USERS、建 People、寫連結三步都做完才記；任何一步丟例外就不會有這行
-      // （USERS 寫入失敗由 trackUser 的 warn 或 trackJoinedMember 的呼叫端記）。
-      // userId 是身分識別資訊，只放 debug（ADR 0005）。
-      logger.info({ usersPageId: created.pageId, personLink: person.personLink }, 'New user created');
-      logger.debug(
-        {
-          userId,
-          usersPageId: created.pageId,
-          ...(person.personLink === 'created' && { personPageId: person.personPageId }),
-        },
-        'New user created detail'
-      );
-      return;
-    }
-
-    // Merge groups/multi-chats
-    const updates: Parameters<typeof usersRepo.update>[1] = {};
-
-    if (context.groupId && !existing.groups.includes(context.groupId)) {
-      updates.groups = [...existing.groups, context.groupId];
-    }
-    if (context.multiChatId && !existing.multiChats.includes(context.multiChatId)) {
-      updates.multiChats = [...existing.multiChats, context.multiChatId];
-    }
-
-    if (Object.keys(updates).length > 0) {
-      await usersRepo.update(existing.pageId, updates);
-    }
-    if (options.countMessage) {
-      await usersRepo.incrementMessageCount(existing.pageId, existing.messageCount);
-    }
-  });
+  // Without a groupId this is the friend-profile lookup, same as member-joined-handler.
+  const name = displayName !== undefined ? displayName : ((await getProfile(userId, context.groupId))?.displayName ?? null);
+  const created = await memberRepo.createFromLine(userId, name, sighting);
+  if (!created) {
+    // A concurrent event (join + first message) created the row first; this one still counts.
+    await memberRepo.recordSighting(userId, sighting);
+    return;
+  }
+  if (created.rosterName === 'taken') {
+    logger.warn({ memberId: created.id }, 'Roster name already taken, left empty');
+  }
+  logger.info({ memberId: created.id, rosterName: created.rosterName }, 'New member created');
+  // userId 是身分識別資訊，只放 debug（ADR 0005）。
+  logger.debug({ userId, memberId: created.id }, 'New member created detail');
 }

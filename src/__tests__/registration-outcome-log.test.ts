@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { createRequire } from 'module';
 import { createTestBot } from '../test-utils/index.js';
 import { logger } from '../utils/logger.js';
+import { ALICE, BOB, seedMembers, useTestDatabase } from '../test-utils/database.js';
 
 vi.mock('../services/notion/notion-fetch.js');
 vi.mock('../config/line.js');
@@ -10,6 +11,9 @@ vi.mock('../services/mutex.js');
 vi.mock('../utils/logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
+
+useTestDatabase();
+beforeEach(() => seedMembers(ALICE, BOB));
 
 const require = createRequire(import.meta.url);
 

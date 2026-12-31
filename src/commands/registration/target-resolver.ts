@@ -1,70 +1,54 @@
+import * as memberRepo from '../../services/db/member-repository.js';
 import * as peopleRepo from '../../services/notion/people-repository.js';
-import * as usersRepo from '../../services/notion/users-repository.js';
 import type { RegistrationTarget } from '../../types/commands.js';
-import type { NotionUser } from '../../types/notion-models.js';
+import type { Member } from '../../types/models.js';
 
 export interface ResolvedTarget {
+  /**
+   * 人員清單的 page ID。季租名單（`報名人`）和行事曆 `請假人` 還在 Notion，比對和寫入都用它。
+   * 沒有名冊名、或人員清單沒有這個名字時是 ''（視同非季租成員）。
+   */
   personPageId: string;
   displayName: string;
   /**
-   * How the target was found, for the outcome log: the actor themself, a mention's USERS
-   * record, a mention whose userId isn't in USERS so its text was looked up in People
-   * instead, or a typed/PC-version `@Name` looked up in People.
+   * How the target was found, for the outcome log: the actor themself, a mention's member
+   * row, a mention whose userId has no row so its text was looked up by roster name
+   * instead, or a typed/PC-version `@Name` looked up by roster name.
    */
   resolvedVia: 'self' | 'mention' | 'mention-name-fallback' | 'name';
 }
 
-/**
- * `actorUser` is the snapshot message-handler already fetched for the actor; passing it
- * skips a duplicate USERS query. Only a non-null snapshot is trusted: in a group chat a
- * brand-new user's null snapshot is stale by now (message-handler awaited trackUser to
- * create the page), so null/undefined always falls back to a fresh lookup. A non-null
- * snapshot is safe because trackUser never changes registeredPersonPageId for an
- * existing user. It may also be a just-created page not yet linked to People (trackUser
- * links it ~1s after creating it); that's harmless too, since the auto-created People
- * page is named after customName and isn't in any season, so the result is the same.
- * See docs/adr/0009-actor-users-snapshot-non-null-only.md.
- *
- * USERS and People lookups here go through the read cache (ADR 0020). trackUser's link
- * write goes through usersRepo.update, which replaces the cached record with the page the
- * PATCH returned, so a just-linked user isn't stuck with the unlinked snapshot until the
- * next refresh.
- */
 export async function resolveTarget(
   target: RegistrationTarget,
-  actorUserId: string,
-  actorUser?: NotionUser | null
+  actorUserId: string
 ): Promise<ResolvedTarget | null> {
   if (target.isSelf) {
-    // Must be a known bot user; People DB membership is optional (non-season members can still register as guests)
-    const user = actorUser ?? await usersRepo.findByUserId(actorUserId);
-    if (!user) return null;
-    const person = user.registeredPersonPageId
-      ? await peopleRepo.findNameByPageId(user.registeredPersonPageId)
-      : null;
-    return { personPageId: person?.pageId ?? '', displayName: person?.name ?? user.customName, resolvedVia: 'self' };
+    // Must be a known member; a roster name is optional (non-season members can still register as guests)
+    const member = await memberRepo.findByLineUserId(actorUserId);
+    return member ? toTarget(member, 'self') : null;
   }
 
   if (target.targetUserId) {
-    const user = await usersRepo.findByUserId(target.targetUserId, 'mention-target');
-    if (user) {
-      const person = user.registeredPersonPageId
-        ? await peopleRepo.findNameByPageId(user.registeredPersonPageId)
-        : null;
-      return { personPageId: person?.pageId ?? '', displayName: person?.name ?? user.customName, resolvedVia: 'mention' };
-    }
-    // Fall through to name lookup if user not in Users DB
+    const member = await memberRepo.findByLineUserId(target.targetUserId);
+    if (member) return toTarget(member, 'mention');
+    // Fall through to name lookup if the mentioned user has no member row
   }
 
   if (target.targetName) {
-    const person = await peopleRepo.findByName(target.targetName);
-    if (!person) return null;
-    return {
-      personPageId: person.pageId,
-      displayName: person.name,
-      resolvedVia: target.targetUserId ? 'mention-name-fallback' : 'name',
-    };
+    const member = await memberRepo.findByName(target.targetName);
+    if (member) return toTarget(member, target.targetUserId ? 'mention-name-fallback' : 'name');
   }
 
   return null;
+}
+
+// 名冊名是 Postgres 跟 Notion 人員清單唯一的對應（匯入時 `name` 就是人員清單的 `Name`）。
+// 季租名單和請假改讀 Postgres 之後，這次查詢和 personPageId 一起拿掉（ADR 0027）。
+async function toTarget(member: Member, resolvedVia: ResolvedTarget['resolvedVia']): Promise<ResolvedTarget> {
+  const person = member.name ? await peopleRepo.findByName(member.name) : null;
+  return {
+    personPageId: person?.pageId ?? '',
+    displayName: member.name ?? member.lineDisplayName ?? '',
+    resolvedVia,
+  };
 }

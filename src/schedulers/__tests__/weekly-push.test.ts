@@ -8,7 +8,7 @@ import { logger } from '../../utils/logger.js';
 import { env } from '../../config/env.js';
 import { formatDate, getNextSaturday } from '../../utils/date-utils.js';
 import { cardHeroSummary } from '../../commands/registration/__tests__/card-nav.js';
-import type { CalendarEvent, SeasonRecord, PersonRecord } from '../../types/notion-models.js';
+import type { CalendarEvent, SeasonRecord, PersonRecord } from '../../types/models.js';
 
 // Fixed so `getNextSaturday()` inside weekly-push.ts always resolves the same way,
 // regardless of what day it is when the suite actually runs (see TODO.md 測試技術債

@@ -1,5 +1,5 @@
 import cron from 'node-cron';
-import * as usersRepo from '../services/notion/users-repository.js';
+import * as memberRepo from '../services/db/member-repository.js';
 import { getProfile } from '../services/line/profile-service.js';
 import { logger } from '../utils/logger.js';
 import { runWithContext } from '../utils/request-context.js';
@@ -27,53 +27,46 @@ export async function updateDisplayNames(): Promise<void> {
 async function doUpdateDisplayNames(): Promise<void> {
   logger.info('Starting display name batch update');
   try {
-    const users = await usersRepo.findAll();
+    const members = await memberRepo.findAccounts();
 
-    // 每個使用者都要落在其中一個計數裡，total 才會等於它們的加總——/logs 的
+    // 每個帳號都要落在其中一個計數裡，total 才會等於它們的加總——/logs 的
     // 批次結果圖（routes/logs.ts 的 computeBatch）排除 total、只拿其他數字
     // 欄位畫比例，漏算的人會讓「30 人只更新 1 人」顯示成 100%、「1 / 1」。
     let updated = 0;
     let unchanged = 0;
     let skipped = 0;
     let failed = 0;
-    let noUserId = 0;
-    for (const user of users) {
-      if (!user.userId) {
-        noUserId++;
-        continue;
-      }
-
+    for (const member of members) {
+      const userId = member.lineUserId;
       try {
-        if (user.groups.length === 0) {
-          logger.info({ userId: user.userId }, 'Skipping display name update: user has no known groups');
+        if (member.lineGroups.length === 0) {
+          logger.info({ userId }, 'Skipping display name update: user has no known groups');
           skipped++;
           continue;
         }
 
-        const displayName = await resolveDisplayName(user.userId, user.groups);
+        const displayName = await resolveDisplayName(userId, member.lineGroups);
         if (displayName === null) {
-          logger.warn({ userId: user.userId, groups: user.groups }, 'Could not resolve profile for user in any known group');
+          logger.warn({ userId, groups: member.lineGroups }, 'Could not resolve profile for user in any known group');
           skipped++;
           continue;
         }
 
-        if (displayName !== user.customName) {
-          await usersRepo.update(user.pageId, { customName: displayName });
+        // 只改 LINE 顯示名稱，名冊名由管理員維護
+        if (displayName !== member.lineDisplayName) {
+          await memberRepo.updateLineDisplayName(member.id, displayName);
           updated++;
         } else {
           unchanged++;
         }
       } catch (err) {
         // Isolate per-user failures so one bad record doesn't stop the rest of the batch.
-        logger.error({ err, userId: user.userId, pageId: user.pageId }, 'Failed to update display name for user, skipping');
+        logger.error({ err, userId, memberId: member.id }, 'Failed to update display name for user, skipping');
         failed++;
       }
-
-      // Small delay to avoid Notion rate limit
-      await new Promise((r) => setTimeout(r, 400));
     }
 
-    logger.info({ updated, unchanged, skipped, failed, noUserId, total: users.length }, 'Display name update complete');
+    logger.info({ updated, unchanged, skipped, failed, total: members.length }, 'Display name update complete');
   } catch (err) {
     logger.error({ err }, 'Display name update failed');
   }

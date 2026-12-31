@@ -47,6 +47,6 @@
 |-------------|--------|
 | `{NEW_FRIEND}` | 新加入群組的成員（memberJoined 事件） |
 | `{USER}` | 觸發指令的使用者 |
-| `{MANAGER}` | `is_admin = true` 的管理員。發送時要查一次 USERS 取得管理員的 userId（`findAdmin()`，不論內容有沒有用到這個 placeholder 都會查）；有多位管理員時只取查詢結果的第一筆，順序不保證 |
+| `{MANAGER}` | `is_admin` 的管理員。發送時要查一次管理員的 LINE userId（`findAdmin()`，不論內容有沒有用到這個 placeholder 都會查）；只算有 LINE 帳號的管理員，有多位時取最早建立的那位 |
 
 `NEWS_TEMPLATE`、`NEW_SEASON` 的變數見 [commands.md](commands.md)。

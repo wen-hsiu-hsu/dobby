@@ -8,7 +8,6 @@ const BASE_URL = 'https://api.notion.com/v1';
 
 function getDbName(path: string): string | undefined {
   const dbLabels: Record<string, string> = {
-    [env.NOTION_DB_USERS]: 'users',
     [env.NOTION_DB_CALENDAR]: 'calendar',
     [env.NOTION_DB_PEOPLE]: 'people',
     [env.NOTION_DB_SEASON]: 'season',

@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { createTestBot } from '../../test-utils/index.js';
-import { seedAnnouncements, seedPaymentMethods, useTestDatabase } from '../../test-utils/database.js';
+import { ALICE, BOB, seedAnnouncements, seedMembers, seedPaymentMethods, useTestDatabase } from '../../test-utils/database.js';
 import { query } from '../../services/db/pool.js';
 import { logger } from '../../utils/logger.js';
 import { BADGE_COLORS } from '../flex-card-parts.js';
@@ -15,6 +15,7 @@ vi.mock('../../utils/logger.js', () => ({
 }));
 
 useTestDatabase();
+beforeEach(() => seedMembers(ALICE, BOB));
 
 // 2026-10-01 PAYMENT_V2 的實際內容
 const seedRealMethods = () =>

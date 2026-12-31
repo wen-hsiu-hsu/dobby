@@ -5,7 +5,7 @@ import type { LogEntry } from '../utils/log-reader.js';
  * 陣列裡的位置（全域，不是 reqId bucket 內的位置）：資料呼叫取 request 那行、
  * LINE 收發取「準備送出」那行，跟 `representativeTime()` 取的是同一行。只拿來
  * 在時間相同時排序（見 `compareDisplayRows()`）——log 的 `time` 只到毫秒，同一
- * 毫秒常有好幾行（例如 `Message classified` 跟緊接著的 USERS query）。
+ * 毫秒常有好幾行（例如 `Message classified` 跟緊接著的成員查詢）。
  *
  * 輸入陣列來自 `readRecentLogs()`，它依 `time` 由新到舊做穩定排序，同毫秒的行
  * 維持 log 檔裡的寫入順序，所以時間相同時 seq 小的就是先寫的。不需要 log 檔
