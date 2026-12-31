@@ -1,14 +1,11 @@
 import * as memberRepo from '../../services/db/member-repository.js';
-import * as peopleRepo from '../../services/notion/people-repository.js';
 import type { RegistrationTarget } from '../../types/commands.js';
 import type { Member } from '../../types/models.js';
 
 export interface ResolvedTarget {
-  /**
-   * 人員清單的 page ID。季租名單（`報名人`）和行事曆 `請假人` 還在 Notion，比對和寫入都用它。
-   * 沒有名冊名、或人員清單沒有這個名字時是 ''（視同非季租成員）。
-   */
-  personPageId: string;
+  memberId: number;
+  /** 名冊名；null 表示這個帳號還沒連名冊。請假寫 Notion 時用它找人員清單。 */
+  rosterName: string | null;
   displayName: string;
   /**
    * How the target was found, for the outcome log: the actor themself, a mention's member
@@ -42,13 +39,10 @@ export async function resolveTarget(
   return null;
 }
 
-// 名冊名是 Postgres 跟 Notion 人員清單唯一的對應（匯入時 `name` 就是人員清單的 `Name`）。
-// 季租名單和請假改讀 Postgres 之後，這次查詢和 personPageId 一起拿掉（ADR 0027）。
-async function toTarget(member: Member, resolvedVia: ResolvedTarget['resolvedVia']): Promise<ResolvedTarget> {
-  const person = member.name ? await peopleRepo.findByName(member.name) : null;
+function toTarget(member: Member, resolvedVia: ResolvedTarget['resolvedVia']): ResolvedTarget {
   return {
-    // 名字要完全一樣才算：Notion 的 title 比對分不分大小寫沒有確認過，`name` 的唯一鍵分大小寫
-    personPageId: person && person.name === member.name ? person.pageId : '',
+    memberId: member.id,
+    rosterName: member.name,
     displayName: member.name ?? member.lineDisplayName ?? '',
     resolvedVia,
   };

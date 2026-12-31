@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { handleLeave } from '../leave-handler.js';
 import * as calendarRepo from '../../../services/notion/calendar-repository.js';
-import * as seasonRepo from '../../../services/notion/season-repository.js';
+import * as seasonRepo from '../../../services/db/season-repository.js';
 import * as peopleRepo from '../../../services/notion/people-repository.js';
 import * as mutex from '../../../services/mutex.js';
 import { resolveTarget } from '../target-resolver.js';
@@ -14,7 +14,7 @@ import { BADGE_COLORS } from '../flex-status-card.js';
 import { cardHeroSummary } from './card-nav.js';
 
 vi.mock('../../../services/notion/calendar-repository.js');
-vi.mock('../../../services/notion/season-repository.js');
+vi.mock('../../../services/db/season-repository.js');
 vi.mock('../../../services/notion/people-repository.js');
 vi.mock('../target-resolver.js');
 vi.mock('../../../services/line/reply-service.js');
@@ -29,10 +29,13 @@ const event = {
   source: { userId: 'user-alice' },
 };
 
+/** 季租成員只看 memberId。 */
+const seasonMembers = (...ids: number[]) => ids.map((memberId) => ({ memberId, name: `M${memberId}`, lineName: null }));
+
 const baseSeason = {
-  pageId: 'season-1',
+  id: 1,
   name: getCurrentSeasonName(),
-  members: ['person-1'],
+  members: seasonMembers(1),
   courts: 2,
   guestFee: 200,
   location: '',
@@ -41,14 +44,13 @@ const baseSeason = {
   actualFeePerPerson: null,
   refundPerPerson: null,
   balance: null,
-  totalPrice: null,
-  playDatePageIds: [],
+  totalPrice: 0,
 };
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(resolveTarget).mockResolvedValue({ personPageId: 'person-1', displayName: 'Alice', resolvedVia: 'self' });
-  vi.mocked(seasonRepo.findByNameCached).mockResolvedValue(baseSeason);
+  vi.mocked(resolveTarget).mockResolvedValue({ memberId: 1, rosterName: 'Alice', displayName: 'Alice', resolvedVia: 'self' });
+  vi.mocked(seasonRepo.findByName).mockResolvedValue(baseSeason);
   vi.mocked(calendarRepo.findByDate).mockResolvedValue({
     pageId: 'evt-1',
     date: '2026-05-09',
@@ -57,20 +59,8 @@ beforeEach(() => {
     isPaused: false,
     courts: null,
   });
-  vi.mocked(peopleRepo.findByPageIds).mockImplementation(async (ids: string[]) =>
-    ids.map((id) => ({
-      pageId: id,
-      name: id === 'person-1' ? 'Alice' : id,
-      hasPaid: true,
-    })),
-  );
-  vi.mocked(peopleRepo.findAbsenteesOfEvent).mockImplementation(async (event) =>
-    event.absentees.map((id) => ({
-      pageId: id,
-      name: id === 'person-1' ? 'Alice' : id,
-      hasPaid: true,
-    })),
-  );
+  vi.mocked(peopleRepo.findPageIdByName).mockImplementation(async (name) => (name === 'Alice' ? 'person-1' : 'person-2'));
+  vi.mocked(peopleRepo.findNamesByPageIds).mockImplementation(async (ids) => ids.map((id) => (id === 'person-1' ? 'Alice' : id)));
   vi.mocked(mutex.withMutex).mockImplementation(async (_pageId, fn) => fn());
 });
 
@@ -94,7 +84,7 @@ describe('handleLeave', () => {
   it("looks up the event date's season by name, not just the first season record", async () => {
     await handleLeave(event, false, false);
 
-    expect(seasonRepo.findByNameCached).toHaveBeenCalledWith(getSeasonNameForDate(formatDate(getNextSaturday())));
+    expect(seasonRepo.findByName).toHaveBeenCalledWith(getSeasonNameForDate(formatDate(getNextSaturday())));
   });
 
   describe('in the last days of a quarter, when next Saturday is already in the next season', () => {
@@ -111,15 +101,15 @@ describe('handleLeave', () => {
     it("looks up the event date's season (Q4), not today's (Q3)", async () => {
       await handleLeave(event, false, false);
 
-      expect(seasonRepo.findByNameCached).toHaveBeenCalledWith('2026-Q4');
-      expect(seasonRepo.findByNameCached).not.toHaveBeenCalledWith('2026-Q3');
+      expect(seasonRepo.findByName).toHaveBeenCalledWith('2026-Q4');
+      expect(seasonRepo.findByName).not.toHaveBeenCalledWith('2026-Q3');
       expect(calendarRepo.findByDate).toHaveBeenCalledWith('2026-10-03');
     });
 
     it("rejects leave from a last-season member who isn't in the event season", async () => {
-      // person-1 was a Q3 member but is not in Q4's members
-      vi.mocked(seasonRepo.findByNameCached).mockImplementation(async (name: string) =>
-        name === '2026-Q4' ? { ...baseSeason, name, members: ['person-9'] } : { ...baseSeason, name, members: ['person-1'] },
+      // Member 1 was in Q3 but is not in Q4's members
+      vi.mocked(seasonRepo.findByName).mockImplementation(async (name: string) =>
+        name === '2026-Q4' ? { ...baseSeason, name, members: seasonMembers(9) } : { ...baseSeason, name, members: seasonMembers(1) },
       );
 
       await handleLeave(event, false, false);
@@ -129,7 +119,7 @@ describe('handleLeave', () => {
     });
 
     it('replies with the event season name (not "僅限季租成員") when that season has not been created yet', async () => {
-      vi.mocked(seasonRepo.findByNameCached).mockResolvedValue(null);
+      vi.mocked(seasonRepo.findByName).mockResolvedValue(null);
 
       await handleLeave(event, false, false);
 
@@ -148,7 +138,7 @@ describe('handleLeave', () => {
 
   it('still replies "not found" (not the season error) when both lookups come back empty', async () => {
     vi.mocked(resolveTarget).mockResolvedValue(null);
-    vi.mocked(seasonRepo.findByNameCached).mockResolvedValue(null);
+    vi.mocked(seasonRepo.findByName).mockResolvedValue(null);
 
     await handleLeave(event, false, false);
 
@@ -162,9 +152,9 @@ describe('handleLeave', () => {
     const handling = handleLeave(event, false, false);
     await Promise.resolve();
     expect(resolveTarget).toHaveBeenCalledWith(expect.objectContaining({ isSelf: true }), 'user-alice');
-    expect(seasonRepo.findByNameCached).toHaveBeenCalled();
+    expect(seasonRepo.findByName).toHaveBeenCalled();
 
-    finishResolve({ personPageId: 'person-1', displayName: 'Alice', resolvedVia: 'self' });
+    finishResolve({ memberId: 1, rosterName: 'Alice', displayName: 'Alice', resolvedVia: 'self' });
     await handling;
     expect(calendarRepo.updateAbsentees).toHaveBeenCalled();
   });
@@ -172,12 +162,12 @@ describe('handleLeave', () => {
   // 取鎖前的查詢 throw 時 withFreshCalendarEvent 還沒接手，handler 要自己回覆，否則例外一路丟到 event-router 只記 log。
   it.each([
     ['the target lookup', () => vi.mocked(resolveTarget).mockRejectedValue(new Error('Notion 502'))],
-    ['the season lookup', () => vi.mocked(seasonRepo.findByNameCached).mockRejectedValue(new Error('Notion 502'))],
+    ['the season lookup', () => vi.mocked(seasonRepo.findByName).mockRejectedValue(new Error('Notion 502'))],
     [
       'the season lookup (with the target not found)',
       () => {
         vi.mocked(resolveTarget).mockResolvedValue(null);
-        vi.mocked(seasonRepo.findByNameCached).mockRejectedValue(new Error('Notion 502'));
+        vi.mocked(seasonRepo.findByName).mockRejectedValue(new Error('Notion 502'));
       },
     ],
   ])('replies "系統錯誤" without taking the lock when %s throws', async (_label, arrange) => {
@@ -218,12 +208,12 @@ describe('handleLeave', () => {
     expect(card.title).toBe('請假成功');
     expect(card.subtitle).toBe('Alice 本週請假，零打名額 +1');
     // 姓名用寫入後的請假名單查，不是鎖內讀到的舊名單
-    expect(peopleRepo.findAbsenteesOfEvent).toHaveBeenCalledWith({ pageId: 'evt-1', absentees: ['person-1'] });
+    expect(peopleRepo.findNamesByPageIds).toHaveBeenCalledWith(['person-1']);
   });
 
   // 寫入已經成功才查請假人姓名，這時回「系統錯誤」會讓使用者以為沒請到假而重打。
   it('replies with the headline (not "系統錯誤") when the absentee-name lookup throws after the write', async () => {
-    vi.mocked(peopleRepo.findAbsenteesOfEvent).mockRejectedValue(new Error('Notion 502'));
+    vi.mocked(peopleRepo.findNamesByPageIds).mockRejectedValue(new Error('Notion 502'));
 
     await handleLeave(event, false, false);
 
@@ -336,7 +326,7 @@ describe('handleLeave', () => {
     const text = replyText();
     expect(text).toBe('指令格式錯誤：指定對象需使用 @Name');
     expect(reply().type).toBe('text');
-    expect(seasonRepo.findByNameCached).not.toHaveBeenCalled();
+    expect(seasonRepo.findByName).not.toHaveBeenCalled();
     expect(calendarRepo.updateAbsentees).not.toHaveBeenCalled();
   });
 
@@ -356,8 +346,53 @@ describe('handleLeave', () => {
 
     const text = replyText();
     expect(text).toBe('你不是管理員');
-    expect(seasonRepo.findByNameCached).not.toHaveBeenCalled();
+    expect(seasonRepo.findByName).not.toHaveBeenCalled();
     expect(calendarRepo.updateAbsentees).not.toHaveBeenCalled();
+  });
+
+  describe('the People page lookup the Notion calendar write needs', () => {
+    it('looks the page up by roster name, not by the display name', async () => {
+      vi.mocked(resolveTarget).mockResolvedValue({ memberId: 1, rosterName: 'Alice', displayName: '艾莉絲', resolvedVia: 'self' });
+
+      await handleLeave(event, false, false);
+
+      expect(peopleRepo.findPageIdByName).toHaveBeenCalledWith('Alice');
+      expect(calendarRepo.updateAbsentees).toHaveBeenCalledWith('evt-1', ['person-1']);
+    });
+
+    it('is skipped for someone who is not a season member', async () => {
+      vi.mocked(seasonRepo.findByName).mockResolvedValue({ ...baseSeason, members: seasonMembers(9) });
+
+      await handleLeave(event, false, false);
+
+      expect(peopleRepo.findPageIdByName).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['there is no page with that name', () => vi.mocked(peopleRepo.findPageIdByName).mockResolvedValue(null)],
+      [
+        'the member has no roster name',
+        () => vi.mocked(resolveTarget).mockResolvedValue({ memberId: 1, rosterName: null, displayName: 'alice-line', resolvedVia: 'self' }),
+      ],
+    ])('replies "not found" without writing when %s', async (_label, arrange) => {
+      arrange();
+
+      await handleLeave(event, false, false);
+
+      expect(replyText()).toBe('找不到您的資料');
+      expect(calendarRepo.updateAbsentees).not.toHaveBeenCalled();
+      expect(mutex.withMutex).not.toHaveBeenCalled();
+    });
+
+    it('replies "系統錯誤" without taking the lock when the lookup throws', async () => {
+      vi.mocked(peopleRepo.findPageIdByName).mockRejectedValue(new Error('Notion 502'));
+
+      await handleLeave(event, false, false);
+
+      expect(replyText()).toBe('系統錯誤，請稍後再試');
+      expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ err: expect.any(Error) }), 'Leave handler error');
+      expect(mutex.withMutex).not.toHaveBeenCalled();
+    });
   });
 
   describe('outcome log', () => {
@@ -399,7 +434,7 @@ describe('handleLeave', () => {
         targetDisplayName: 'Alice',
       });
       expect(logger.debug).toHaveBeenCalledWith(
-        { actorUserId: 'user-alice', targetPersonPageId: 'person-1' },
+        { actorUserId: 'user-alice', targetMemberId: 1 },
         'Leave handler outcome detail',
       );
     });
@@ -439,7 +474,7 @@ describe('handleLeave', () => {
     });
 
     it('logs "not-season-member" before fetching the event', async () => {
-      vi.mocked(resolveTarget).mockResolvedValue({ personPageId: 'person-2', displayName: 'Bob', resolvedVia: 'mention' });
+      vi.mocked(resolveTarget).mockResolvedValue({ memberId: 2, rosterName: 'Bob', displayName: 'Bob', resolvedVia: 'mention' });
 
       await handleLeave(event, false, true);
 
@@ -448,7 +483,7 @@ describe('handleLeave', () => {
     });
 
     it('logs "season-not-found" and "target-not-found"', async () => {
-      vi.mocked(seasonRepo.findByNameCached).mockResolvedValue(null);
+      vi.mocked(seasonRepo.findByName).mockResolvedValue(null);
       await handleLeave(event, false, false);
       expect(outcomeSummary()).toMatchObject({ outcome: 'season-not-found', resolvedVia: 'self' });
 

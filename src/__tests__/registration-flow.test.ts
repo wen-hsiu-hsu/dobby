@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { createTestBot, replyText } from '../test-utils/index.js';
 import { lineClient } from '../config/line.js';
-import { ALICE, BOB, seedMembers, useTestDatabase } from '../test-utils/database.js';
+import { ALICE, BOB, seedEventSeason, seedMembers, useTestDatabase } from '../test-utils/database.js';
 import { query } from '../services/db/pool.js';
 
 vi.mock('../services/notion/notion-fetch.js');
@@ -9,7 +9,12 @@ vi.mock('../config/line.js');
 vi.mock('../services/mutex.js');
 
 useTestDatabase();
-beforeEach(() => seedMembers(ALICE, BOB));
+beforeEach(async () => {
+  await seedMembers(ALICE, BOB);
+  await seedEventSeason();
+});
+
+const setSeasonCourts = (courts: number) => query('UPDATE seasons SET default_courts = $1', [courts]);
 
 describe('Registration flow', () => {
   afterEach(() => {
@@ -17,7 +22,7 @@ describe('Registration flow', () => {
   });
 
   it('@Dobby +1 → 報名成功（season member）', async () => {
-    // Default fixture: Alice (person-1) is a season member, calendar has 0 guests
+    // Alice is a season member, the calendar fixture has 0 guests
     const bot = createTestBot();
     const messages = await bot.run('@Dobby +1', { userId: 'user-alice' });
 
@@ -39,7 +44,9 @@ describe('Registration flow', () => {
   });
 
   it('@Dobby +1 → 找不到季租資料（season empty）', async () => {
-    const bot = createTestBot({ season: { results: [] } });
+    await query('DELETE FROM season_members');
+    await query('DELETE FROM seasons');
+    const bot = createTestBot();
     const messages = await bot.run('@Dobby +1', { userId: 'user-alice' });
 
     const msg = messages[0] as any;
@@ -57,7 +64,7 @@ describe('Registration flow', () => {
   });
 
   it('@Dobby 假 → 請假成功（season member）', async () => {
-    // Alice (person-1) is in season members, not currently absent
+    // Alice is in season members, not currently absent
     const bot = createTestBot();
     const messages = await bot.run('@Dobby 假', { userId: 'user-alice' });
 
@@ -69,22 +76,8 @@ describe('Registration flow', () => {
   });
 
   it('@Dobby +1 → 名額不足時仍回傳完整名額狀態，不是只有一句錯誤', async () => {
-    const bot = createTestBot({
-      season: {
-        results: [
-          {
-            id: 'season-page-1',
-            object: 'page',
-            properties: {
-              季租時段: { type: 'title', title: [{ plain_text: '2026-Q2' }] },
-              報名人: { type: 'relation', relation: [{ id: 'person-1' }, { id: 'person-2' }], has_more: false },
-              場地數: { type: 'number', number: 0 },
-              零打費用: { type: 'number', number: 200 },
-            },
-          },
-        ],
-      },
-    });
+    await setSeasonCourts(0);
+    const bot = createTestBot();
 
     const messages = await bot.run('@Dobby +1', { userId: 'user-alice' });
 
@@ -96,22 +89,8 @@ describe('Registration flow', () => {
   });
 
   it('@Dobby +7 → 名額不足時，非管理員仍能報到剩餘名額上限，並在回應說明已達上限', async () => {
-    const bot = createTestBot({
-      season: {
-        results: [
-          {
-            id: 'season-page-1',
-            object: 'page',
-            properties: {
-              季租時段: { type: 'title', title: [{ plain_text: '2026-Q2' }] },
-              報名人: { type: 'relation', relation: [{ id: 'person-1' }, { id: 'person-2' }], has_more: false },
-              場地數: { type: 'number', number: 1 }, // totalSlots = 1*7 - 2 + 0 = 5
-              零打費用: { type: 'number', number: 200 },
-            },
-          },
-        ],
-      },
-    });
+    await setSeasonCourts(1); // totalSlots = 1*7 - 2 + 0 = 5
+    const bot = createTestBot();
 
     const messages = await bot.run('@Dobby +7', { userId: 'user-alice' });
 

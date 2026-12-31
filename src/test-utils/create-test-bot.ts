@@ -21,8 +21,6 @@ interface NotionQueryResponse {
 export interface FixtureOverrides {
   /** Override the calendar DB query response */
   calendar?: Partial<NotionQueryResponse>;
-  /** Override the season DB query response */
-  season?: Partial<NotionQueryResponse>;
   /** Override the people DB query response */
   people?: Partial<NotionQueryResponse>;
 }
@@ -45,13 +43,12 @@ function mergeFixture(
 
 const DB_ID_TO_FIXTURE: Record<string, string> = {
   'test-db-calendar': 'calendar',
-  'test-db-season': 'season',
   'test-db-people': 'people',
 };
 
 type NotionPage = { id: string; properties: { Name?: { title: { plain_text: string }[] } } };
 
-/** 依姓名查人員清單要照 filter 回傳：名冊名到 page ID 的對應靠它（target-resolver.ts）。 */
+/** 依姓名查人員清單要照 filter 回傳：請假寫 Notion 時靠它把名冊名對到 page ID。 */
 function filterByName(response: NotionQueryResponse, body: unknown): NotionQueryResponse {
   const filter = (body as { filter?: { property?: string; title?: { equals?: string } } } | undefined)?.filter;
   if (filter?.property !== 'Name') return response;
@@ -135,7 +132,8 @@ export interface TestBot {
 }
 
 /**
- * Creates a test bot instance with Notion API mocked via fixtures. Members, announcements and
+ * Creates a test bot instance with Notion API mocked via fixtures. Only the registration/leave
+ * write path reads Notion (calendar and People); members, seasons, activities, announcements and
  * payment methods come from Postgres: call `useTestDatabase()` and seed them
  * (test-utils/database.ts). Every message looks its sender up, so every test file needs it.
  *
@@ -173,12 +171,6 @@ export function createTestBot(overrides: FixtureOverrides = {}): TestBot {
   // Configure Notion GET mock — route to fixtures
   vi.mocked(notionFetch.notionGet).mockImplementation(async (path: string) => {
     return routeGet(path, overrides);
-  });
-
-  // Relation pagination has no fixtures (they never set has_more). Throw rather than let the
-  // automock's undefined turn into an empty list.
-  vi.mocked(notionFetch.notionGetAllResults).mockImplementation(async (path: string) => {
-    throw new Error(`createTestBot: notionGetAllResults has no fixture routing for ${path}`);
   });
 
   // Configure Notion PATCH mock — no-op with spy

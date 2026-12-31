@@ -6,12 +6,6 @@ import type {
 type Properties = PageObjectResponse['properties'];
 
 // Read helpers
-export function getRichText(properties: Properties, key: string): string {
-  const prop = properties[key];
-  if (!prop || prop.type !== 'rich_text') return '';
-  return prop.rich_text.map((r: RichTextItemResponse) => r.plain_text).join('');
-}
-
 export function getTitle(properties: Properties, key: string): string {
   const prop = properties[key];
   if (!prop || prop.type !== 'title') return '';
@@ -40,20 +34,6 @@ export function getCheckbox(properties: Properties, key: string): boolean {
   const prop = properties[key];
   if (!prop || prop.type !== 'checkbox') return false;
   return prop.checkbox;
-}
-
-export function getFormulaBoolean(properties: Properties, key: string): boolean {
-  const prop = properties[key];
-  if (!prop || prop.type !== 'formula') return false;
-  if (prop.formula.type !== 'boolean') return false;
-  return prop.formula.boolean ?? false;
-}
-
-export function getFormulaNumber(properties: Properties, key: string): number | null {
-  const prop = properties[key];
-  if (!prop || prop.type !== 'formula') return null;
-  if (prop.formula.type !== 'number') return null;
-  return prop.formula.number;
 }
 
 export function getDate(properties: Properties, key: string): string | null {

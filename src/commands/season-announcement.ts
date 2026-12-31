@@ -1,14 +1,13 @@
 import * as announcementRepo from '../services/db/announcement-repository.js';
-import * as seasonRepo from '../services/notion/season-repository.js';
-import * as peopleRepo from '../services/notion/people-repository.js';
-import * as calendarRepo from '../services/notion/calendar-repository.js';
-import * as memberRepo from '../services/db/member-repository.js';
+import * as seasonRepo from '../services/db/season-repository.js';
+import * as activityRepo from '../services/db/activity-repository.js';
 import type { messagingApi } from '@line/bot-sdk';
 import { blocksToText, blocksToSections, readHeaderTable, tableToText } from '../services/markdown.js';
 import type { MarkdownBlock, TableBlock } from '../services/markdown.js';
 import { replyMessage } from '../services/line/reply-service.js';
 import { parseSeasonInput, getPreviousSeasonName, formatSeasonTitle, getSeasonQuarter, groupDatesByMonth } from '../utils/date-utils.js';
 import { logger } from '../utils/logger.js';
+import type { SeasonMember } from '../types/models.js';
 import { COURTS_DENSITY } from './registration/capacity-calculator.js';
 import { NEWS_TEMPLATE_KEY, tryLoadPayment, paymentResultText, renderNews, splitIntoTextMessages } from './news.js';
 import type { PaymentResult } from './news.js';
@@ -33,24 +32,10 @@ const NEWS_PLACEHOLDER = '{NEW_SEASON_NEWS}';
 // LINE reply 一次最多允許 5 則訊息
 const LINE_REPLY_MESSAGE_LIMIT = 5;
 
-/**
- * 依成員的人員清單 pageId 找出可 @ 的名字：用名冊名對到連結的 LINE 帳號，取它的顯示名稱；
- * 名冊上的人還沒連 LINE 帳號時，退回名冊名。
- */
-function buildMentionResolver(accounts: Awaited<ReturnType<typeof memberRepo.findAccounts>>, people: Awaited<ReturnType<typeof peopleRepo.findMembersOfSeasons>>) {
-  const lineNameByRosterName = new Map<string, string>();
-  for (const account of accounts) {
-    if (account.name && account.lineDisplayName) lineNameByRosterName.set(account.name, account.lineDisplayName);
-  }
-  const nameByPersonId = new Map(people.map((p) => [p.pageId, p.name]));
-
-  return function mentionFor(personPageId: string): string {
-    const rosterName = nameByPersonId.get(personPageId);
-    const lineName = rosterName === undefined ? undefined : lineNameByRosterName.get(rosterName);
-    if (lineName) return `@${lineName}`;
-    logger.warn({ personPageId, rosterName }, '成員沒有連結 LINE 帳號，改用人員清單姓名');
-    return `@${rosterName ?? personPageId}`;
-  };
+function mentionFor({ memberId, name, lineName }: SeasonMember): string {
+  if (lineName) return `@${lineName}`;
+  logger.warn({ memberId, rosterName: name }, '成員沒有連結 LINE 帳號，改用名冊名');
+  return `@${name}`;
 }
 
 function applyPlaceholders(text: string, values: Record<string, string>): string {
@@ -230,7 +215,6 @@ export async function handleSeasonAnnouncement(replyToken: string, isAdmin: bool
 
     // 金額欄位是管理員手填的，上一季的退費和結餘要等那一季結束才會填。沒填就報錯，不代入 0：
     // 退費當 0 算，續打費會變成全額，看起來仍是合理的數字，轉傳出去才會被發現。
-    // 注意：Notion 欄位被改名或改成非 number 型別時 getNumber 也回 null，一樣會回「還沒填」。
     const { actualFeePerPerson: realPrice } = season;
     const { refundPerPerson: refundPrice, balance } = previousSeason;
     const missingFields = [
@@ -251,31 +235,25 @@ export async function handleSeasonAnnouncement(replyToken: string, isAdmin: bool
       return;
     }
 
-    const [paymentResult, accounts, playDates, people] = await Promise.all([
+    const [paymentResult, playDates] = await Promise.all([
       tryLoadPayment(),
-      memberRepo.findAccounts(),
-      calendarRepo.findPlayDatesOfSeason(season),
-      peopleRepo.findMembersOfSeasons([season, previousSeason]),
+      activityRepo.findPlayDates(season.id),
     ]);
 
-    const mentionFor = buildMentionResolver(accounts, people);
-    const mentionList = (personPageIds: string[]) => personPageIds.map(mentionFor).join(' ');
+    const mentionList = (members: SeasonMember[]) => members.map(mentionFor).join(' ');
 
-    const previousMemberSet = new Set(previousSeason.members);
-    const currentMemberSet = new Set(season.members);
-    const continuingMembers = season.members.filter((id) => previousMemberSet.has(id));
-    const newMembers = season.members.filter((id) => !previousMemberSet.has(id));
-    const refundedMembers = previousSeason.members.filter((id) => !currentMemberSet.has(id));
+    const previousMemberIds = new Set(previousSeason.members.map((m) => m.memberId));
+    const currentMemberIds = new Set(season.members.map((m) => m.memberId));
+    const continuingMembers = season.members.filter((m) => previousMemberIds.has(m.memberId));
+    const newMembers = season.members.filter((m) => !previousMemberIds.has(m.memberId));
+    const refundedMembers = previousSeason.members.filter((m) => !currentMemberIds.has(m.memberId));
 
     const guestSlotsBaseline = season.courts * COURTS_DENSITY - season.members.length;
     const prevQuarter = getSeasonQuarter(previousSeasonName);
 
     // {NEW_SEASON_NEWS} 跟 @Dobby 公告同一份 NEWS_TEMPLATE，但代入的是指令指定的那一季。
-    // people 已經包含指定季所有成員，不用再查一次。
-    const personById = new Map(people.map((p) => [p.pageId, p]));
-    const seasonPeople = season.members.flatMap((id) => personById.get(id) ?? []);
     const paymentText = paymentResultText(paymentResult);
-    const newsText = renderNews(newsBlocks, season, seasonPeople, playDates, paymentText).text;
+    const newsText = renderNews(newsBlocks, season, playDates, paymentText).text;
     // 空的話含 {NEW_SEASON_NEWS} 的那段會整段消失，管理員不一定發現少了要貼記事本的那則
     if (!newsText.trim()) {
       await replyMessage(replyToken, [{ type: 'text', text: `${NEWS_TEMPLATE_KEY} 公告內容為空` }]);
@@ -291,8 +269,8 @@ export async function handleSeasonAnnouncement(replyToken: string, isAdmin: bool
       GUEST_FEE: String(season.guestFee),
       COURT_PRICE: String(season.courtPricePerHour),
       COURT_COUNT: String(season.courts),
-      TOTAL_PRICE: String(season.totalPrice ?? 0),
-      PLAY_DATES: groupDatesByMonth(playDates.map((e) => e.date)),
+      TOTAL_PRICE: String(season.totalPrice),
+      PLAY_DATES: groupDatesByMonth(playDates),
       GUEST_SLOTS_BASELINE: String(guestSlotsBaseline),
       CONTINUING_MEMBERS_MENTIONS: mentionList(continuingMembers),
       NEW_MEMBERS_MENTIONS: mentionList(newMembers),

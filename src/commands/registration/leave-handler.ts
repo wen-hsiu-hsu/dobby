@@ -1,7 +1,8 @@
 import { replyMessage } from '../../services/line/reply-service.js';
 import * as calendarRepo from '../../services/notion/calendar-repository.js';
-import * as seasonRepo from '../../services/notion/season-repository.js';
-import { getEventOccupancy } from '../../services/notion/event-occupancy.js';
+import * as peopleRepo from '../../services/notion/people-repository.js';
+import * as seasonRepo from '../../services/db/season-repository.js';
+import { getCalendarOccupancy } from '../../services/notion/event-occupancy.js';
 import { calculateTotalSlots } from './capacity-calculator.js';
 import { resolveTarget } from './target-resolver.js';
 import { parseRegistrationTarget } from './registration-parser.js';
@@ -52,7 +53,7 @@ export async function handleLeave(
   try {
     [resolved, activeSeason] = await Promise.all([
       resolveTarget(target, event.source.userId),
-      seasonRepo.findByNameCached(seasonName),
+      seasonRepo.findByName(seasonName),
     ]);
   } catch (err) {
     logger.error({ err }, `${LOG_CONTEXT} error`);
@@ -61,20 +62,20 @@ export async function handleLeave(
   }
 
   const requestSummary = { date: nextSaturday, seasonName, isCancel, isAdmin };
+  // 代報時要講清楚是哪個對象查無；「找不到您的帳號」會讓管理員以為是自己的帳號有問題。
+  const notFoundText = target.isSelf
+    ? '找不到您的資料'
+    : `找不到「${target.targetName ?? '指定對象'}」的資料，請確認名稱與人員清單一致`;
   if (!resolved) {
     logOutcome(
       LOG_CONTEXT,
       { outcome: 'target-not-found', ...requestSummary, targetRequest: describeTargetRequest(target) },
       { actorUserId, targetUserId: target.targetUserId, targetName: target.targetName }
     );
-    // 代報時要講清楚是哪個對象查無；「找不到您的帳號」會讓管理員以為是自己的帳號有問題。
-    const text = target.isSelf
-      ? '找不到您的資料'
-      : `找不到「${target.targetName ?? '指定對象'}」的資料，請確認名稱與人員清單一致`;
-    await replyMessage(event.replyToken, [{ type: 'text', text }]);
+    await replyMessage(event.replyToken, [{ type: 'text', text: notFoundText }]);
     return;
   }
-  const targetDetail = { actorUserId, targetPersonPageId: resolved.personPageId };
+  const targetDetail = { actorUserId, targetMemberId: resolved.memberId };
   const resolvedSummary = { ...requestSummary, resolvedVia: resolved.resolvedVia };
   if (!activeSeason) {
     logOutcome(LOG_CONTEXT, { outcome: 'season-not-found', ...resolvedSummary }, targetDetail);
@@ -83,7 +84,7 @@ export async function handleLeave(
     await replyMessage(event.replyToken, [{ type: 'text', text: `找不到 ${seasonName} 季租資料` }]);
     return;
   }
-  if (!activeSeason.members.includes(resolved.personPageId)) {
+  if (!activeSeason.members.some((m) => m.memberId === resolved.memberId)) {
     // Target isn't a season member — no calendar event fetched yet, and no meaningful
     // "occupancy" to show for someone who has no leave concept to begin with.
     logOutcome(LOG_CONTEXT, { outcome: 'not-season-member', ...resolvedSummary }, targetDetail);
@@ -91,18 +92,33 @@ export async function handleLeave(
     return;
   }
 
+  // 行事曆的 `請假人` 還在 Notion，比對和寫入要用人員清單的 page ID，名冊名是唯一的對應。
+  let personPageId: string | null;
+  try {
+    personPageId = resolved.rosterName ? await peopleRepo.findPageIdByName(resolved.rosterName) : null;
+  } catch (err) {
+    logger.error({ err }, `${LOG_CONTEXT} error`);
+    await replyMessage(event.replyToken, [{ type: 'text', text: '系統錯誤，請稍後再試' }]);
+    return;
+  }
+  if (!personPageId) {
+    logOutcome(LOG_CONTEXT, { outcome: 'target-not-found', ...resolvedSummary }, targetDetail);
+    await replyMessage(event.replyToken, [{ type: 'text', text: notFoundText }]);
+    return;
+  }
+
   await withFreshCalendarEvent(
     event.replyToken,
     nextSaturday,
     LOG_CONTEXT,
-    () => getEventOccupancy(nextSaturday, activeSeason),
+    () => getCalendarOccupancy(nextSaturday, activeSeason),
     async (occupancy) => {
       const { event: freshEvent, season: freshSeason } = occupancy;
       if (freshEvent.isPaused) {
         logOutcome(LOG_CONTEXT, { outcome: 'paused', ...resolvedSummary }, targetDetail);
         return '本週活動暫停，不用請假';
       }
-      const isCurrentlyAbsent = freshEvent.absentees.includes(resolved.personPageId);
+      const isCurrentlyAbsent = freshEvent.absentees.includes(personPageId);
       // Past the membership check, so the target is always a season member here.
       const lockedSummary = {
         ...resolvedSummary,
@@ -126,7 +142,6 @@ export async function handleLeave(
           totalSlots: occupancy.totalSlots,
           presentSeasonMembers: occupancy.presentSeasonMembers,
           guestFee: freshSeason.guestFee,
-          eventPageId: freshEvent.pageId,
           absenteePageIds: freshEvent.absentees,
         };
       }
@@ -145,14 +160,13 @@ export async function handleLeave(
           totalSlots: occupancy.totalSlots,
           presentSeasonMembers: occupancy.presentSeasonMembers,
           guestFee: freshSeason.guestFee,
-          eventPageId: freshEvent.pageId,
           absenteePageIds: freshEvent.absentees,
         };
       }
 
       const newAbsentees = !isCancel
-        ? [...freshEvent.absentees, resolved.personPageId]
-        : freshEvent.absentees.filter((id) => id !== resolved.personPageId);
+        ? [...freshEvent.absentees, personPageId]
+        : freshEvent.absentees.filter((id) => id !== personPageId);
 
       await calendarRepo.updateAbsentees(freshEvent.pageId, newAbsentees);
 
@@ -182,7 +196,6 @@ export async function handleLeave(
         totalSlots: newTotalSlots,
         presentSeasonMembers: newPresentSeasonMembers,
         guestFee: freshSeason.guestFee,
-        eventPageId: freshEvent.pageId,
         absenteePageIds: newAbsentees,
       };
     }

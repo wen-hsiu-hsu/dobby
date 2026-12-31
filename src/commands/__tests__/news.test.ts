@@ -3,17 +3,15 @@ import { handleNews } from '../news.js';
 import * as announcementRepo from '../../services/db/announcement-repository.js';
 import * as paymentMethodRepo from '../../services/db/payment-method-repository.js';
 import { parseMarkdown } from '../../services/markdown.js';
-import * as seasonRepo from '../../services/notion/season-repository.js';
-import * as peopleRepo from '../../services/notion/people-repository.js';
-import * as calendarRepo from '../../services/notion/calendar-repository.js';
+import * as seasonRepo from '../../services/db/season-repository.js';
+import * as activityRepo from '../../services/db/activity-repository.js';
 import { replyMessage } from '../../services/line/reply-service.js';
 import { replyText } from '../../test-utils/reply-text.js';
 
 vi.mock('../../services/db/announcement-repository.js');
 vi.mock('../../services/db/payment-method-repository.js');
-vi.mock('../../services/notion/season-repository.js');
-vi.mock('../../services/notion/people-repository.js');
-vi.mock('../../services/notion/calendar-repository.js');
+vi.mock('../../services/db/season-repository.js');
+vi.mock('../../services/db/activity-repository.js');
 vi.mock('../../services/line/reply-service.js');
 
 const paymentMethods = [
@@ -54,9 +52,12 @@ beforeEach(() => {
   mockNews(...newsLines);
   vi.mocked(paymentMethodRepo.findAll).mockResolvedValue(paymentMethods);
   vi.mocked(seasonRepo.findByName).mockResolvedValue({
-    pageId: 'season-1',
+    id: 1,
     name: '2026-Q3',
-    members: ['person-1', 'person-2'],
+    members: [
+      { memberId: 1, name: '許文修', lineName: null },
+      { memberId: 2, name: '陳玟育', lineName: null },
+    ],
     courts: 2,
     guestFee: 170,
     location: '中華科大',
@@ -66,17 +67,8 @@ beforeEach(() => {
     refundPerPerson: null,
     balance: null,
     totalPrice: 23400,
-    playDatePageIds: ['cal-2', 'cal-1'],
   });
-  vi.mocked(peopleRepo.findMembersOfSeasons).mockResolvedValue([
-    { pageId: 'person-1', name: '許文修', hasPaid: true },
-    { pageId: 'person-2', name: '陳玟育', hasPaid: true },
-  ]);
-  // Returned out of order on purpose — handler must sort by date before rendering.
-  vi.mocked(calendarRepo.findPlayDatesOfSeason).mockResolvedValue([
-    { pageId: 'cal-2', date: '2026-10-03T20:00:00.000+08:00', absentees: [], guests: [], isPaused: false, courts: null },
-    { pageId: 'cal-1', date: '2026-09-26T20:00:00.000+08:00', absentees: [], guests: [], isPaused: false, courts: null },
-  ]);
+  vi.mocked(activityRepo.findPlayDates).mockResolvedValue(['2026-09-26', '2026-10-03']);
 });
 
 // 卡片 body：段落 box 與 separator 交錯，最後一個是按鈕列
@@ -100,12 +92,10 @@ describe('handleNews', () => {
     expect(announcementRepo.findByKey).toHaveBeenCalledWith('NEWS_TEMPLATE');
   });
 
-  it('loads members and play dates of the current season with one query each, not per-page GETs', async () => {
+  it('loads the play dates of the current season', async () => {
     await handleNews('token');
 
-    const season = await vi.mocked(seasonRepo.findByName).mock.results[0]!.value;
-    expect(peopleRepo.findMembersOfSeasons).toHaveBeenCalledWith([season]);
-    expect(calendarRepo.findPlayDatesOfSeason).toHaveBeenCalledWith(season);
+    expect(activityRepo.findPlayDates).toHaveBeenCalledWith(1);
   });
 
   it('substitutes all season/date placeholders with live data', async () => {
@@ -122,7 +112,7 @@ describe('handleNews', () => {
     expect(text).toContain('共 13 次');
     expect(text).toContain('每人每次 $170');
     expect(text).toContain('2 面，共 $23400');
-    // Sorted ascending and grouped by month despite being returned out of order
+    // Grouped by month
     expect(text).toContain('9/26\n10/03');
     expect(text).toContain('中華科大');
     // `- ` 開頭的行是清單項目

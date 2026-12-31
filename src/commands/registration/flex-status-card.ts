@@ -220,7 +220,7 @@ export function buildStatusCardBubble(params: StatusCardParams): messagingApi.Fl
   const presentCount = String(presentSeasonMembers + filled);
   const presentDetail = ` 人（季租 ${presentSeasonMembers}・零打 ${filled}）`;
 
-  // 只有一位請假人且 Notion 名字空白時，join 出來是空字串，Flex text 不能是空字串（LINE 會整則退回）
+  // 只有一位請假人且名字空白時，join 出來是空字串，Flex text 不能是空字串（LINE 會整則退回）
   const absenteeText = absenteeNames.length > 0 ? absenteeNames.map((n) => n || '（未命名）').join('、') : '無';
 
   // 暫停週：標題列只留徽章＋標題，不顯示「剩 N 位／已額滿」；innerBox 底下也不接

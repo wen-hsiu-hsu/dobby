@@ -26,7 +26,7 @@ const ROW_BG = '#1F1F1F';
 // LINE 規定單一 bubble 的 JSON 最多 30KB（validate API 實測 65 人時回「Too large flex message」）。
 // 抓 30000 bytes，比 30KB 略保守。
 const BUBBLE_MAX_BYTES = 30000;
-// Notion 的 Name 沒填時會是空字串，Flex 的 text 不能是空字串（LINE 會整則退回）。
+// 成員兩個名字欄位都空時名字是空字串，Flex 的 text 不能是空字串（LINE 會整則退回）。
 const UNNAMED = '（未命名）';
 
 export function fitsBubbleSizeLimit(bubble: messagingApi.FlexBubble): boolean {

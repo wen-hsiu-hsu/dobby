@@ -13,7 +13,7 @@
     },
     "付款｜人": {
       "type": "relation",
-      "description": "付款人，關聯至「人員清單」（雙向，對應人員清單的「付款」）。人員清單「已繳季租」rollup 從這裡往回算，bot 的 owe 間接依賴它",
+      "description": "付款人，關聯至「人員清單」（雙向，對應人員清單的「付款」）。人員清單「已繳季租」rollup 從這裡往回算。bot 的 owe 已改查 Postgres 的 `transactions`，不再讀它",
       "config": {
         "database_id": "252f388d-4ac7-49a4-82ae-a7f18044f701",
         "type": "dual_property",

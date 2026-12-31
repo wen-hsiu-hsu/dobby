@@ -1,23 +1,21 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { sendWeeklyPush } from '../weekly-push.js';
-import * as calendarRepo from '../../services/notion/calendar-repository.js';
-import * as seasonRepo from '../../services/notion/season-repository.js';
-import * as peopleRepo from '../../services/notion/people-repository.js';
+import * as activityRepo from '../../services/db/activity-repository.js';
+import * as seasonRepo from '../../services/db/season-repository.js';
 import { pushMessage } from '../../services/line/push-service.js';
 import { logger } from '../../utils/logger.js';
 import { env } from '../../config/env.js';
 import { formatDate, getNextSaturday } from '../../utils/date-utils.js';
 import { cardHeroSummary } from '../../commands/registration/__tests__/card-nav.js';
-import type { CalendarEvent, SeasonRecord, PersonRecord } from '../../types/models.js';
+import type { Activity, Season } from '../../types/models.js';
 
 // Fixed so `getNextSaturday()` inside weekly-push.ts always resolves the same way,
 // regardless of what day it is when the suite actually runs (see TODO.md 測試技術債
 // 2026-09-27: hardcoded date strings previously expired as real time passed).
 const FAKE_NOW = new Date('2026-01-14T12:00:00+08:00'); // Wednesday
 
-vi.mock('../../services/notion/calendar-repository.js');
-vi.mock('../../services/notion/season-repository.js');
-vi.mock('../../services/notion/people-repository.js');
+vi.mock('../../services/db/activity-repository.js');
+vi.mock('../../services/db/season-repository.js');
 vi.mock('../../services/line/push-service.js');
 vi.mock('../../config/env.js', () => ({ env: { DOBBY_GROUP_IDS: ['group-test-1'] } }));
 // logger.ts wraps pino in a Proxy with a `get`-only trap that always reads
@@ -27,28 +25,22 @@ vi.mock('../../config/env.js', () => ({ env: { DOBBY_GROUP_IDS: ['group-test-1']
 // logger-asserting tests (e.g. log-cleanup.test.ts).
 vi.mock('../../utils/logger.js', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
-const findByDateMock = vi.mocked(calendarRepo.findByDate);
+const findByDateMock = vi.mocked(activityRepo.findByDate);
 const findByNameMock = vi.mocked(seasonRepo.findByName);
-const findAbsenteesMock = vi.mocked(peopleRepo.findAbsenteesOfEvent);
 const pushMessageMock = vi.mocked(pushMessage);
 const loggerErrorMock = vi.mocked(logger.error);
 const loggerInfoMock = vi.mocked(logger.info);
 
-function makeCalendarEvent(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
-  return {
-    pageId: 'cal-1',
-    date: '2026-09-20',
-    absentees: [],
-    guests: [],
-    isPaused: false,
-    courts: null,
-    ...overrides,
-  };
+const seasonMembers = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({ memberId: i + 1, name: `M${i + 1}`, lineName: null }));
+
+function makeActivity(overrides: Partial<Activity> = {}): Activity {
+  return { date: '2026-09-20', absentees: [], guests: [], isPaused: false, courts: null, ...overrides };
 }
 
-function makeSeasonRecord(overrides: Partial<SeasonRecord> = {}): SeasonRecord {
+function makeSeason(overrides: Partial<Season> = {}): Season {
   return {
-    pageId: 'season-1',
+    id: 1,
     name: '2026-Q3',
     members: [],
     courts: 2,
@@ -60,16 +52,6 @@ function makeSeasonRecord(overrides: Partial<SeasonRecord> = {}): SeasonRecord {
     refundPerPerson: null,
     balance: null,
     totalPrice: 12000,
-    playDatePageIds: [],
-    ...overrides,
-  };
-}
-
-function makePerson(overrides: Partial<PersonRecord> = {}): PersonRecord {
-  return {
-    pageId: 'person-1',
-    name: '某人',
-    hasPaid: true,
     ...overrides,
   };
 }
@@ -97,9 +79,8 @@ describe('sendWeeklyPush', () => {
 
     vi.resetAllMocks();
     env.DOBBY_GROUP_IDS = ['group-test-1'];
-    findByDateMock.mockResolvedValue(makeCalendarEvent());
-    findByNameMock.mockResolvedValue(makeSeasonRecord());
-    findAbsenteesMock.mockResolvedValue([]);
+    findByDateMock.mockResolvedValue(makeActivity());
+    findByNameMock.mockResolvedValue(makeSeason());
     pushMessageMock.mockResolvedValue(undefined);
   });
 
@@ -136,6 +117,16 @@ describe('sendWeeklyPush', () => {
     );
   });
 
+  it('still pushes「下週停打」for a paused week whose season has not been created yet', async () => {
+    findByDateMock.mockResolvedValue(makeActivity({ isPaused: true }));
+    findByNameMock.mockResolvedValue(null);
+
+    await sendWeeklyPush();
+
+    expect(pushMessageMock).toHaveBeenCalledWith('group-test-1', [{ type: 'text', text: '下週停打' }]);
+    expect(loggerErrorMock).not.toHaveBeenCalled();
+  });
+
   it('pushes a flex status card, not a plain-text message', async () => {
     await sendWeeklyPush();
 
@@ -147,16 +138,16 @@ describe('sendWeeklyPush', () => {
 
   it('builds a numbered guest list with filled and empty slots, and reports courts/fee/attendance', async () => {
     findByDateMock.mockResolvedValue(
-      makeCalendarEvent({ date: nextSaturday, guests: ['小明', '小華'] })
+      makeActivity({ date: nextSaturday, guests: ['小明', '小華'] })
     );
     // courts=1 -> totalSlots = 1*7 - members.length(3) + absentees.length(0) = 4
-    findByNameMock.mockResolvedValue(makeSeasonRecord({ courts: 1, guestFee: 200, members: ['p1', 'p2', 'p3'] }));
+    findByNameMock.mockResolvedValue(makeSeason({ courts: 1, guestFee: 200, members: seasonMembers(3) }));
 
     await sendWeeklyPush();
 
     const bubble = pushedBubble();
     const summary = cardHeroSummary(bubble);
-    // 行事曆 event.courts 未填，resolveCourts 用季預設(1)，跟季預設本身相同 -> 沒有「本週調整」
+    // 活動沒填場地數，resolveCourts 用季預設(1)，跟季預設本身相同 -> 沒有「本週調整」
     expect(summary.subtitle).toBe('不能到請喊聲');
 
     const guestSection = bubble.body.contents[0].contents;
@@ -175,14 +166,11 @@ describe('sendWeeklyPush', () => {
     expect(altText).toContain('請假：無');
   });
 
-  it('resolves absentee names and joins them with 、 when there are absentees', async () => {
-    const event = makeCalendarEvent({ absentees: ['p-a', 'p-b'] });
-    findByDateMock.mockResolvedValue(event);
-    findAbsenteesMock.mockResolvedValue([makePerson({ name: '小美' }), makePerson({ name: '小強' })]);
+  it('joins the absentee names with 、 when there are absentees', async () => {
+    findByDateMock.mockResolvedValue(makeActivity({ absentees: ['小美', '小強'] }));
 
     await sendWeeklyPush();
 
-    expect(findAbsenteesMock).toHaveBeenCalledWith(event);
     const bubble = pushedBubble();
     const leaveSection = bubble.body.contents[2];
     expect(leaveSection.contents[1].text).toBe('小美、小強');
@@ -190,7 +178,7 @@ describe('sendWeeklyPush', () => {
   });
 
   it('shows 無 for absentees when there are none', async () => {
-    findByDateMock.mockResolvedValue(makeCalendarEvent({ absentees: [] }));
+    findByDateMock.mockResolvedValue(makeActivity({ absentees: [] }));
 
     await sendWeeklyPush();
 

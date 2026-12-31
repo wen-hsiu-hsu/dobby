@@ -1,7 +1,8 @@
 import cron from 'node-cron';
 import type { messagingApi } from '@line/bot-sdk';
 import { pushMessage } from '../services/line/push-service.js';
-import { getEventOccupancy } from '../services/notion/event-occupancy.js';
+import * as activityRepo from '../services/db/activity-repository.js';
+import { getEventOccupancy } from '../services/event-occupancy.js';
 import { buildWeeklyStatusReply } from '../commands/weekly-status-message.js';
 import { env } from '../config/env.js';
 import { formatDate, getNextSaturday } from '../utils/date-utils.js';
@@ -26,16 +27,17 @@ async function doSendWeeklyPush(): Promise<void> {
     }
 
     const nextSaturday = formatDate(getNextSaturday());
-    const occupancy = await getEventOccupancy(nextSaturday);
-    if (!occupancy) {
+    // 暫停週只送一句話，不送 `@Dobby next` 那張暫停卡（ADR 0011 的後續變更）。
+    const isPaused = (await activityRepo.findByDate(nextSaturday))?.isPaused ?? false;
+    const occupancy = isPaused ? null : await getEventOccupancy(nextSaturday);
+    if (!isPaused && !occupancy) {
       logger.error({ nextSaturday }, 'Weekly push aborted: no calendar/season data for date');
       return;
     }
 
-    // 暫停週只送一句話，不送 `@Dobby next` 那張暫停卡（ADR 0011 的後續變更）
-    const messages: messagingApi.Message[] = occupancy.event.isPaused
-      ? [{ type: 'text', text: '下週停打' }]
-      : [await buildWeeklyStatusReply(occupancy, nextSaturday)];
+    const messages: messagingApi.Message[] = occupancy
+      ? [buildWeeklyStatusReply(occupancy, nextSaturday)]
+      : [{ type: 'text', text: '下週停打' }];
 
     let succeeded = 0;
     let failed = 0;
@@ -50,8 +52,7 @@ async function doSendWeeklyPush(): Promise<void> {
       }
       // No delay here: LINE's push endpoint rate limit is 2,000 req/s per channel
       // (official docs), far beyond what looping over a handful of group IDs will
-      // ever approach. Unlike the Notion 400ms delay elsewhere in this codebase
-      // (where the ~3 req/s limit is genuinely tight), no delay is needed.
+      // ever approach.
     }
 
     logger.info({ nextSaturday, succeeded, failed, total: groupIds.length }, 'Weekly push complete');

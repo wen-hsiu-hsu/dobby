@@ -1,6 +1,8 @@
 # 報名／請假進鎖前的查詢改用 in-memory 讀取快取，USERS／People 定時整表重載，季資料短 TTL
 
 > 後續變更：見 [ADR 0027](0027-members-table.md)（USERS／People 快取、定時重載和「清除快取」按鈕已拿掉，只剩季資料短 TTL）
+>
+> 後續變更：季資料改讀 Postgres，讀取快取整個刪掉（見 [architecture.md](../architecture.md#postgres-資料層)）
 
 報名／請假進鎖前要串行打兩段 Notion：先在 `message-handler.ts` 查 USERS，再由 handler 並行查對象（`resolveTarget` 查 People）和季資料。每則合計約 0.8～2.2 秒，偶爾碰到 3～5 秒的長尾。這段時間的快慢會讓排在後面的人在號碼牌閘門多等（[ADR 0018](0018-entry-gate-orders-lock-entry.md)），長尾還可能撞到 5 秒上限，打亂順序。這三樣資料平常幾乎不變（2026-10-04 使用者確認季租名單、管理員身分幾乎不會改），所以 2026-10-05 起改成讀 in-memory 快取。`docs/rejected-proposals.md` 否決的是 SQLite，當時的結論本來就是「讀取快取用 in-memory Map 就夠了」。
 

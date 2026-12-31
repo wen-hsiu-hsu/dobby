@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { EventOccupancy } from '../../notion/event-occupancy.js';
+import type { EventOccupancy } from '../../event-occupancy.js';
 import { contextLines, groupStatusLine, resetContext, setGroupStatus, setHolidays } from '../context.js';
 import type { Holiday } from '../holidays.js';
 

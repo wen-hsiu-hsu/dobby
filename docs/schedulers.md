@@ -12,7 +12,7 @@
 
 1. 讀取 `DOBBY_GROUP_IDS` 環境變數（逗號分隔字串），解析成多個推播目標的 LINE 群組 ID 清單
 2. 計算下一個週六的日期
-3. 呼叫 `getEventOccupancy(nextSaturday)`（`src/services/notion/event-occupancy.ts`）取得該日行事曆活動、活動日所屬季度的 season 資料（不是推播當天的季度，見 [ADR 0008](adr/0008-season-derived-from-event-date.md)）、總名額（`totalSlots`）與季租出席人數（`presentSeasonMembers`）——這個 helper 也被 `next-event.ts`、報名/請假流程共用，名額計算邏輯統一在一處，這支排程沒有另外算一次。活動或季資料任一個查不到時回 `null`，排程記 `Weekly push aborted: no calendar/season data for date` 後中止；是哪一個缺，看同一事件裡 `getEventOccupancy` 記的 info `Event occupancy unavailable: no event or season for date`（`{date, hasEvent, hasSeason}`）
+3. 先查下週六的活動。打球暫停就直接送「下週停打」（用不到季資料，那一季還沒建也照送）；否則呼叫 `getEventOccupancy(nextSaturday)`（`src/services/event-occupancy.ts`，讀 Postgres）取得該日活動、活動日所屬季度的 season 資料（不是推播當天的季度，見 [ADR 0008](adr/0008-season-derived-from-event-date.md)）、總名額（`totalSlots`）與季租出席人數（`presentSeasonMembers`）——這個 helper 也被 `next-event.ts`、AI 群組近況共用，名額算法跟報名/請假流程是同一個 `occupancyOf()`，這支排程沒有另外算一次。活動或季資料任一個查不到時回 `null`，排程記 `Weekly push aborted: no calendar/season data for date` 後中止；是哪一個缺，看同一事件裡 `getEventOccupancy` 記的 info `Event occupancy unavailable: no event or season for date`（`{date, hasEvent, hasSeason}`）
 4. 把 `occupancy` 交給 `buildWeeklyStatusReply()`（`src/commands/weekly-status-message.ts`）組出 Flex 訊息——這個 builder 同時也是 `@Dobby next`（`docs/commands.md`）的訊息來源，兩邊輸出**完全相同的卡片**，不是各自維護一份格式：`next` 除了讓成員查看目前狀態，也是這支推播失敗時的手動補發手段，見 [ADR 0011](adr/0011-weekly-status-flex-card.md)
 5. 逐一發送 Push Message 到每個群組，個別 try/catch（單一群組失敗只記 log、不影響其他群組、不重試），跑完後記一行總結 log（成功/失敗/總數）
 
@@ -92,7 +92,7 @@
 
 **實作：** `src/schedulers/ai-context-refresh.ts`。結果放進 prompt 的樣子見 [ai.md](ai.md#群組近況與假日)。
 
-- 群組近況：`getEventOccupancy(下週六)`，跟 `next` 用同一個 helper。每輪 2 個 Notion 請求（行事曆、季租各一）；行事曆 `請假人` 或季租 `報名人` 回傳剛好 25 筆時各多打分頁請求。沒有用快取：行事曆刻意不快取，季資料快取只有 60 秒（[ADR 0020](adr/0020-pre-lock-read-cache.md)）。
+- 群組近況：`getEventOccupancy(下週六)`，跟 `next` 用同一個 helper，查 Postgres。
 - 假日：新北市政府假日 API（`data.ntpc.gov.tw`，端點在 `src/services/ai/holidays.ts`），是 LINE、Notion、Cloudflare 以外唯一的外部 API，逾時 10 秒。
   - 一定要帶 `size=1000`，預設一頁 30 筆，只拿得到 1～3 月。
   - 篩選在程式裡做：`$filter` 加中文條件會被防火牆擋下。

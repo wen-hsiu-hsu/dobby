@@ -1,4 +1,4 @@
-import * as peopleRepo from '../services/notion/people-repository.js';
+import * as transactionRepo from '../services/db/transaction-repository.js';
 import { replyMessage } from '../services/line/reply-service.js';
 import { logger } from '../utils/logger.js';
 import { FLEX_ICONS } from '../config/flex-assets.js';
@@ -7,8 +7,7 @@ import { buildNameListBubble, fitsBubbleSizeLimit } from './name-list-card.js';
 
 export async function handleOwe(replyToken: string): Promise<void> {
   try {
-    const unpaid = await peopleRepo.findAllUnpaid();
-    const names = unpaid.map((p) => p.name);
+    const names = await transactionRepo.findUnpaidNames();
     // 改 Flex 前的純文字內容：當 altText（通知、/logs 看到的），卡片太大時也直接改送這段
     const text =
       names.length === 0 ? '目前沒有未繳費成員 🎉' : `未繳費名單：\n${names.map((n, i) => `${i + 1}. ${n}`).join('\n')}`;

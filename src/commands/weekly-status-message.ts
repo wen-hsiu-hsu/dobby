@@ -1,12 +1,11 @@
 import type { messagingApi } from '@line/bot-sdk';
-import * as peopleRepo from '../services/notion/people-repository.js';
 import {
   buildStatusCardBubble,
   buildStatusCardAltText,
   type StatusCardParams,
 } from './registration/flex-status-card.js';
 import { FLEX_ICONS } from '../config/flex-assets.js';
-import type { EventOccupancy } from '../services/notion/event-occupancy.js';
+import type { EventOccupancy } from '../services/event-occupancy.js';
 
 const PAUSED_NOTE = '本週因故暫停，恢復後另行公告';
 
@@ -23,10 +22,10 @@ const PAUSED_NOTE = '本週因故暫停，恢復後另行公告';
  * 把 `EventOccupancy` 換算成 `StatusCardParams`，跟 `event-status-message.ts` 的
  * `buildEventStatusReply()` 是同一種角色分工。
  */
-export async function buildWeeklyStatusReply(
+export function buildWeeklyStatusReply(
   occupancy: EventOccupancy,
   dateStr: string
-): Promise<messagingApi.FlexMessage> {
+): messagingApi.FlexMessage {
   const { event, season, courts, totalSlots, presentSeasonMembers } = occupancy;
 
   if (event.isPaused) {
@@ -64,8 +63,6 @@ export async function buildWeeklyStatusReply(
   // 「場地：N 面」每週都印，只有跟季預設不同時才加「（本週調整）」（見 docs/schedulers.md）。
   const headline = `本週打球・不能到請喊聲\n場地：${courts} 面${courtNote}`;
 
-  const absenteeNames = (await peopleRepo.findAbsenteesOfEvent(event)).map((p) => p.name);
-
   const cardParams: StatusCardParams = {
     date: dateStr,
     headline,
@@ -81,7 +78,7 @@ export async function buildWeeklyStatusReply(
     totalSlots,
     presentSeasonMembers,
     guestFee: season.guestFee,
-    absenteeNames,
+    absenteeNames: event.absentees,
   };
 
   return {
