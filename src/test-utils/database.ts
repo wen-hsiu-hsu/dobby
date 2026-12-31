@@ -68,3 +68,65 @@ export async function seedMembers(...members: MemberSeed[]): Promise<void> {
     );
   }
 }
+
+/** 成員用名冊名指定，沒有名冊名的用 LINE 顯示名；要先 `seedMembers`。 */
+async function memberId(who: string): Promise<number> {
+  const [row] = await query<{ id: number }>('SELECT id FROM members WHERE COALESCE(name, line_display_name) = $1', [who]);
+  if (!row) throw new Error(`測試沒有先放成員「${who}」`);
+  return row.id;
+}
+
+export interface SeasonSeed {
+  name: string;
+  /** 照這個順序加入 */
+  members?: string[];
+  courts?: number;
+  guestFee?: number;
+  location?: string;
+  weekCounts?: number;
+  courtPricePerHour?: number;
+  actualFeePerPerson?: number | null;
+  refundPerPerson?: number | null;
+  balance?: number | null;
+}
+
+export async function seedSeason(season: SeasonSeed): Promise<number> {
+  const [{ id }] = await query<{ id: number }>(
+    `INSERT INTO seasons (name, default_courts, guest_fee, location, rental_count, court_hourly_price,
+       price_per_person, refund_per_person, balance)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    [
+      season.name, season.courts ?? 2, season.guestFee ?? 170, season.location ?? '', season.weekCounts ?? 0,
+      season.courtPricePerHour ?? 450, season.actualFeePerPerson ?? null, season.refundPerPerson ?? null,
+      season.balance ?? null,
+    ],
+  ) as [{ id: number }];
+  for (const who of season.members ?? []) {
+    await query('INSERT INTO season_members (season_id, member_id) VALUES ($1, $2)', [id, await memberId(who)]);
+  }
+  return id;
+}
+
+export interface ActivitySeed {
+  date: string;
+  paused?: boolean;
+  courts?: number;
+  seasonId?: number;
+  /** 代報的人和序號（預設 1），照這個順序加入 */
+  guests?: Array<[who: string, seq?: number]>;
+  absentees?: string[];
+}
+
+export async function seedActivity(activity: ActivitySeed): Promise<void> {
+  const [{ id }] = await query<{ id: number }>(
+    `INSERT INTO activities (date, start_time, end_time, type, season_id, courts)
+     VALUES ($1, '20:00', '22:00', $2, $3, $4) RETURNING id`,
+    [activity.date, activity.paused ? '打球暫停' : '打球', activity.seasonId ?? null, activity.courts ?? null],
+  ) as [{ id: number }];
+  for (const [who, seq = 1] of activity.guests ?? []) {
+    await query('INSERT INTO guests (activity_id, member_id, seq) VALUES ($1, $2, $3)', [id, await memberId(who), seq]);
+  }
+  for (const who of activity.absentees ?? []) {
+    await query('INSERT INTO leaves (activity_id, member_id) VALUES ($1, $2)', [id, await memberId(who)]);
+  }
+}
