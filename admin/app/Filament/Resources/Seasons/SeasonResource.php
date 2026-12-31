@@ -30,8 +30,6 @@ class SeasonResource extends Resource
 
     protected static ?string $pluralModelLabel = '季租';
 
-    protected static ?string $recordTitleAttribute = 'name';
-
     public static function form(Schema $schema): Schema
     {
         return $schema

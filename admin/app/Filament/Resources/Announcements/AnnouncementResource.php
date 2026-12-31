@@ -58,7 +58,7 @@ class AnnouncementResource extends Resource
             ->paginated(false)
             ->columns([
                 TextColumn::make('title')
-                    ->label('公告')
+                    ->label('篇目')
                     ->state(fn (Announcement $record): string => $record->title())
                     ->description(fn (Announcement $record): string => $record->usage()),
             ]);
