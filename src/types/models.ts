@@ -1,13 +1,17 @@
-export interface NotionUser {
-  pageId: string;
-  userId: string;
-  customName: string;           // LINE display name — Custom Name
-  registeredPersonPageId: string; // pageId in People DB — Registered name (relation)
+/** `members` 的一列：LINE 帳號、名冊上的人，或兩者合一（docs/members.md）。 */
+export interface Member {
+  id: number;
+  /** null 表示名冊上還沒連 LINE 帳號的人 */
+  lineUserId: string | null;
+  /** 名冊名；null 表示這個 LINE 帳號還沒連到名冊 */
+  name: string | null;
+  lineDisplayName: string | null;
   isAdmin: boolean;
-  messageCount: number;
-  groups: string[];
-  multiChats: string[];
+  lineGroups: string[];
 }
+
+/** 有 LINE 帳號的成員，才能 @ 到、才能同步顯示名稱。 */
+export type AccountMember = Member & { lineUserId: string };
 
 export interface CalendarEvent {
   pageId: string;

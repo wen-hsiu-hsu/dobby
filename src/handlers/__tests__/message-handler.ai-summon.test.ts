@@ -5,11 +5,16 @@ import { getWindow, resetWindows } from '../../services/ai/conversation-window.j
 import { resetLimits } from '../../services/ai/limits.js';
 import { callAi, type AiResult } from '../../services/ai/workers-ai-client.js';
 import * as notionFetch from '../../services/notion/notion-fetch.js';
+import { ALICE, BOB, seedMembers, useTestDatabase } from '../../test-utils/database.js';
+import { query } from '../../services/db/pool.js';
 
 vi.mock('../../services/notion/notion-fetch.js');
 vi.mock('../../config/line.js');
 vi.mock('../../services/mutex.js');
 vi.mock('../../services/ai/workers-ai-client.js');
+
+useTestDatabase();
+beforeEach(() => seedMembers(ALICE, BOB));
 
 const GROUP = 'group-ai';
 const inGroup = { userId: 'user-alice', groupId: GROUP };
@@ -30,25 +35,8 @@ function answer(text: string): AiResult {
 
 const AI_REPLY = 'Dobby 在。Dobby 一直都在。';
 
-function users({ isAdmin = false } = {}) {
-  return {
-    results: [
-      {
-        id: 'user-page-1',
-        object: 'page',
-        properties: {
-          user_id: { type: 'title', title: [{ plain_text: 'user-alice' }] },
-          'Custom Name': { type: 'rich_text', rich_text: [{ plain_text: '阿明' }] },
-          'Registered name': { type: 'relation', relation: [{ id: 'person-1' }], has_more: false },
-          is_admin: { type: 'checkbox', checkbox: isAdmin },
-          message_counts: { type: 'number', number: 0 },
-          groups: { type: 'multi_select', multi_select: [] },
-          'multi-chat': { type: 'multi_select', multi_select: [] },
-        },
-      },
-    ],
-  };
-}
+const setAlice = (isAdmin = false) =>
+  query('UPDATE members SET line_display_name = $1, is_admin = $2 WHERE line_user_id = $3', ['阿明', isAdmin, 'user-alice']);
 
 /** The last thing the AI was shown. */
 const lastUserPrompt = () => vi.mocked(callAi).mock.calls.at(-1)![0][1]!.content;
@@ -74,7 +62,8 @@ afterEach(() => {
 
 describe('summoning Dobby in an AI group', () => {
   it('answers an unrecognised @Dobby text, with the prefix stripped from the window', async () => {
-    const bot = createTestBot({ users: users() });
+    await setAlice();
+    const bot = createTestBot();
 
     const replies = await bot.run('@Dobby 你好', { ...inGroup, messageId: 'm-1' });
 
@@ -128,7 +117,8 @@ describe('summoning Dobby in an AI group', () => {
   });
 
   it('answers an admin too', async () => {
-    const bot = createTestBot({ users: users({ isAdmin: true }) });
+    await setAlice(true);
+    const bot = createTestBot();
 
     expect(await bot.run('今天好累', { ...inGroup, messageId: 'm-1' })).toEqual([]);
     expect(texts(await bot.run('Dobby 謝謝你', { ...inGroup, messageId: 'm-2' }))).toEqual([AI_REPLY]);

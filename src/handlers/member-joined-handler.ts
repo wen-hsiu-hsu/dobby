@@ -21,8 +21,8 @@ export async function handleMemberJoined(event: MemberJoinEvent): Promise<void> 
       const message = await buildMemberJoinedWelcome(userId, displayName);
       await replyMessage(event.replyToken, [message]);
 
-      // Awaited one member at a time (not fire-and-forget) so a bulk join doesn't
-      // burst Notion's rate limit; the webhook already returned 200 before this runs.
+      // Awaited (not fire-and-forget) so a failed write is logged under this event; the
+      // webhook already returned 200 before this runs.
       try {
         await trackJoinedMember(userId, { groupId, multiChatId }, profile?.displayName ?? null);
       } catch (err) {

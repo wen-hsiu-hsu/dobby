@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { MessageEvent } from '@line/bot-sdk';
 import { handleMessage } from '../message-handler.js';
-import { findByUserId } from '../../services/notion/users-repository.js';
+import { findByLineUserId } from '../../services/db/member-repository.js';
 import { replyMessage } from '../../services/line/reply-service.js';
 import { routeCommand } from '../../commands/command-router.js';
 import { trackUser } from '../../services/user-management.js';
 import { withEntryTicket } from '../../services/entry-gate.js';
 
-vi.mock('../../services/notion/users-repository.js');
+vi.mock('../../services/db/member-repository.js');
 vi.mock('../../services/line/reply-service.js');
 vi.mock('../../commands/command-router.js');
 vi.mock('../../services/user-management.js');
@@ -35,13 +35,13 @@ beforeEach(() => {
 
 describe('handleMessage', () => {
   it.each(['@Dobby +1', '@Dobby -1', '@Dobby 假', '@Dobby 銷假'])(
-    'takes an entry ticket for the event date before the USERS lookup for %s (ADR 0018)',
+    'takes an entry ticket for the event date before the member lookup for %s (ADR 0018)',
     async (text) => {
       vi.mocked(withEntryTicket).mockImplementation(async (_key, _ts, fn) => {
-        expect(findByUserId).not.toHaveBeenCalled();
+        expect(findByLineUserId).not.toHaveBeenCalled();
         return fn();
       });
-      vi.mocked(findByUserId).mockResolvedValue(null);
+      vi.mocked(findByLineUserId).mockResolvedValue(null);
 
       await handleMessage({ ...textEvent(text), timestamp: 1700000000000 } as MessageEvent);
 
@@ -51,15 +51,15 @@ describe('handleMessage', () => {
   );
 
   it.each(['@Dobby 欠', '@Dobby 報名人', 'hello'])('does not take an entry ticket for %s', async (text) => {
-    vi.mocked(findByUserId).mockResolvedValue(null);
+    vi.mocked(findByLineUserId).mockResolvedValue(null);
 
     await handleMessage(textEvent(text));
 
     expect(withEntryTicket).not.toHaveBeenCalled();
   });
 
-  it('replies with a generic error and skips routing when findByUserId throws', async () => {
-    vi.mocked(findByUserId).mockRejectedValue(new Error('Notion API error'));
+  it('replies with a generic error and skips routing when findByLineUserId throws', async () => {
+    vi.mocked(findByLineUserId).mockRejectedValue(new Error('connection refused'));
 
     await handleMessage(textEvent('@Dobby +1'));
 
@@ -83,7 +83,7 @@ describe('handleMessage', () => {
     }
 
     it('waits for a brand-new user to be recorded before routing their command', async () => {
-      vi.mocked(findByUserId).mockResolvedValue(null);
+      vi.mocked(findByLineUserId).mockResolvedValue(null);
 
       const handling = handleMessage(textEvent('@Dobby +1'));
       await flush();
@@ -91,25 +91,23 @@ describe('handleMessage', () => {
 
       finishTracking();
       await handling;
-      expect(trackUser).toHaveBeenCalledWith('user-1', { groupId: 'group-1', multiChatId: undefined }, null);
+      expect(trackUser).toHaveBeenCalledWith('user-1', { groupId: 'group-1', multiChatId: undefined });
       expect(routeCommand).toHaveBeenCalled();
     });
 
     it('does not wait on tracking for a known user', async () => {
-      const knownUser = { isAdmin: false } as any;
-      vi.mocked(findByUserId).mockResolvedValue(knownUser);
+      vi.mocked(findByLineUserId).mockResolvedValue({ isAdmin: false } as any);
 
       const handling = handleMessage(textEvent('@Dobby +1'));
       await flush();
-      // The snapshot is handed down so resolveTarget doesn't query USERS again
-      expect(routeCommand).toHaveBeenCalledWith(expect.anything(), expect.anything(), false, knownUser);
+      expect(routeCommand).toHaveBeenCalledWith(expect.anything(), expect.anything(), false);
 
       finishTracking();
       await handling;
     });
 
     it('does not wait on tracking for a brand-new user sending a non-command message', async () => {
-      vi.mocked(findByUserId).mockResolvedValue(null);
+      vi.mocked(findByLineUserId).mockResolvedValue(null);
       let done = false;
 
       const handling = handleMessage(textEvent('hello')).then(() => { done = true; });
@@ -139,7 +137,7 @@ describe('handleMessage', () => {
     }
 
     it('logs isCommand=false for chat (including the admin skip branch)', async () => {
-      vi.mocked(findByUserId).mockResolvedValue({ isAdmin: true } as any);
+      vi.mocked(findByLineUserId).mockResolvedValue({ isAdmin: true } as any);
       vi.mocked(trackUser).mockResolvedValue();
 
       await handleMessage(textEvent('大家好'));
@@ -149,7 +147,7 @@ describe('handleMessage', () => {
     });
 
     it('logs the parsed command type for a command', async () => {
-      vi.mocked(findByUserId).mockResolvedValue({ isAdmin: false } as any);
+      vi.mocked(findByLineUserId).mockResolvedValue({ isAdmin: false } as any);
       vi.mocked(trackUser).mockResolvedValue();
 
       await handleMessage(textEvent('@Dobby +1'));
@@ -161,7 +159,7 @@ describe('handleMessage', () => {
     });
 
     it('classifies unrecognised @Dobby text as an unknown command and still routes it', async () => {
-      vi.mocked(findByUserId).mockResolvedValue({ isAdmin: false } as any);
+      vi.mocked(findByLineUserId).mockResolvedValue({ isAdmin: false } as any);
       vi.mocked(trackUser).mockResolvedValue();
 
       await handleMessage(textEvent('@Dobby hello'));
@@ -169,11 +167,11 @@ describe('handleMessage', () => {
       expect(classifiedCalls()).toEqual([
         [{ isCommand: true, commandType: 'unknown' }, 'Message classified'],
       ]);
-      expect(routeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: 'unknown' }), expect.anything(), false, expect.anything());
+      expect(routeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: 'unknown' }), expect.anything(), false);
     });
 
-    it('is logged before the USERS lookup, so a lookup failure still has it', async () => {
-      vi.mocked(findByUserId).mockRejectedValue(new Error('Notion API error'));
+    it('is logged before the member lookup, so a lookup failure still has it', async () => {
+      vi.mocked(findByLineUserId).mockRejectedValue(new Error('connection refused'));
 
       await handleMessage(textEvent('@Dobby 假'));
 
@@ -194,7 +192,7 @@ describe('handleMessage', () => {
       expect(loggerMock.warn).not.toHaveBeenCalled();
       expect(loggerMock.error).not.toHaveBeenCalled();
       expect(loggerMock.info.mock.calls.some(([, msg]) => msg === 'Message classified')).toBe(false);
-      expect(findByUserId).not.toHaveBeenCalled();
+      expect(findByLineUserId).not.toHaveBeenCalled();
     });
 
     it('logs a debug line for non-text messages', async () => {
@@ -209,7 +207,7 @@ describe('handleMessage', () => {
 
       expect(loggerMock.debug).toHaveBeenCalledWith({ messageType: 'sticker' }, 'Message ignored: not text');
       expect(loggerMock.info).not.toHaveBeenCalled();
-      expect(findByUserId).not.toHaveBeenCalled();
+      expect(findByLineUserId).not.toHaveBeenCalled();
     });
   });
 });

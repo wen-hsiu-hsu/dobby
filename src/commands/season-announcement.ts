@@ -2,7 +2,7 @@ import * as announcementRepo from '../services/db/announcement-repository.js';
 import * as seasonRepo from '../services/notion/season-repository.js';
 import * as peopleRepo from '../services/notion/people-repository.js';
 import * as calendarRepo from '../services/notion/calendar-repository.js';
-import * as usersRepo from '../services/notion/users-repository.js';
+import * as memberRepo from '../services/db/member-repository.js';
 import type { messagingApi } from '@line/bot-sdk';
 import { blocksToText, blocksToSections, readHeaderTable, tableToText } from '../services/markdown.js';
 import type { MarkdownBlock, TableBlock } from '../services/markdown.js';
@@ -34,22 +34,22 @@ const NEWS_PLACEHOLDER = '{NEW_SEASON_NEWS}';
 const LINE_REPLY_MESSAGE_LIMIT = 5;
 
 /**
- * 依成員的人員清單 pageId 找出可 @ 的名字：優先用 USERS 的 Custom Name（LINE 顯示名稱），
- * 找不到（理論上不會發生，USERS 不會主動移除使用者）才退回人員清單的 Name 當作保底。
+ * 依成員的人員清單 pageId 找出可 @ 的名字：用名冊名對到連結的 LINE 帳號，取它的顯示名稱；
+ * 名冊上的人還沒連 LINE 帳號時，退回名冊名。
  */
-function buildMentionResolver(users: Awaited<ReturnType<typeof usersRepo.findAll>>, people: Awaited<ReturnType<typeof peopleRepo.findMembersOfSeasons>>) {
-  const customNameByPersonId = new Map<string, string>();
-  for (const user of users) {
-    if (user.registeredPersonPageId) customNameByPersonId.set(user.registeredPersonPageId, user.customName);
+function buildMentionResolver(accounts: Awaited<ReturnType<typeof memberRepo.findAccounts>>, people: Awaited<ReturnType<typeof peopleRepo.findMembersOfSeasons>>) {
+  const lineNameByRosterName = new Map<string, string>();
+  for (const account of accounts) {
+    if (account.name && account.lineDisplayName) lineNameByRosterName.set(account.name, account.lineDisplayName);
   }
   const nameByPersonId = new Map(people.map((p) => [p.pageId, p.name]));
 
   return function mentionFor(personPageId: string): string {
-    const customName = customNameByPersonId.get(personPageId);
-    if (customName) return `@${customName}`;
-    const fallbackName = nameByPersonId.get(personPageId);
-    logger.warn({ personPageId, fallbackName }, '成員沒有對應的 USERS Custom Name，改用人員清單姓名');
-    return `@${fallbackName ?? personPageId}`;
+    const rosterName = nameByPersonId.get(personPageId);
+    const lineName = rosterName === undefined ? undefined : lineNameByRosterName.get(rosterName);
+    if (lineName) return `@${lineName}`;
+    logger.warn({ personPageId, rosterName }, '成員沒有連結 LINE 帳號，改用人員清單姓名');
+    return `@${rosterName ?? personPageId}`;
   };
 }
 
@@ -251,14 +251,14 @@ export async function handleSeasonAnnouncement(replyToken: string, isAdmin: bool
       return;
     }
 
-    const [paymentResult, users, playDates, people] = await Promise.all([
+    const [paymentResult, accounts, playDates, people] = await Promise.all([
       tryLoadPayment(),
-      usersRepo.findAll(),
+      memberRepo.findAccounts(),
       calendarRepo.findPlayDatesOfSeason(season),
       peopleRepo.findMembersOfSeasons([season, previousSeason]),
     ]);
 
-    const mentionFor = buildMentionResolver(users, people);
+    const mentionFor = buildMentionResolver(accounts, people);
     const mentionList = (personPageIds: string[]) => personPageIds.map(mentionFor).join(' ');
 
     const previousMemberSet = new Set(previousSeason.members);

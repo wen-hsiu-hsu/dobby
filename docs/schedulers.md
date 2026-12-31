@@ -67,37 +67,22 @@
 
 **實作：** `src/schedulers/display-name-update.ts`
 
-新使用者建立 USERS 記錄時就已經寫入當下的顯示名稱（見 `docs/notion/databases.md` USERS 小節），這支排程負責同步之後的改名，以及建立時沒查到名稱、先填 userId 的人。只更新 USERS 的 `Custom Name`，**刻意不動**人員清單的 `Name`：那個欄位會被管理員改成真名，排程分不出哪些頁面是自動建立的，同步會蓋掉管理員的修改。
+新成員建立時就寫入當下的顯示名稱（見 [members.md](members.md)），這支排程負責同步之後的改名，以及建立時沒查到名稱、先填 userId 的人。只更新 `members.line_display_name`，**刻意不動**名冊名 `name`：那是管理員維護的名字，也是對季租身分用的。
 
 ### 執行流程
 
-1. 查詢所有 USERS 資料庫的使用者
-2. 對每個使用者，**依序嘗試 `groups` 欄位（該使用者曾出現過的所有群組 ID，可能包含已離開的群組）裡的每一個 group ID**，用 `getGroupMemberProfile(groupId, userId)` 查詢，取第一個查詢成功的 displayName；`groups` 為空或全部查詢失敗則跳過該使用者（記 log，不影響其他使用者）
-3. 若 displayName 有變動，更新 Notion 的 `Custom Name` 欄位
-4. 每個處理過的使用者之間 delay 400ms（避免觸發 Notion rate limit）——這個 delay 寫在迴圈本體最底部、try/catch 之後，只要這次迴圈沒有提早 `continue`（例如 `groups` 為空、查不到 profile），就會執行，不論這次有沒有真的呼叫 Notion 更新、或是進了 catch 記錄失敗
-5. 跑完記一行 `Display name update complete`，每個使用者剛好落在一個計數裡：`updated`（改名並寫回）、`unchanged`（名稱沒變）、`skipped`（`groups` 為空或全部群組都查不到 profile）、`failed`（例外）、`noUserId`（USERS 記錄沒有 userId），加起來等於 `total`。`/logs` 的批次結果圖靠這些計數畫比例，漏算的人會讓比例失真（見 `docs/logging.md`「排程事件的批次結果圖」）
+1. 查出所有有 LINE 帳號的成員（`findAccounts()`）
+2. 對每個成員，**依序嘗試 `line_groups`（曾出現過的所有群組 ID，可能包含已離開的群組）裡的每一個 group ID**，用 `getGroupMemberProfile(groupId, userId)` 查詢，取第一個查詢成功的 displayName；沒有群組或全部查詢失敗則跳過（記 log，不影響其他人）
+3. 若 displayName 有變動，寫回 `line_display_name`
+4. 跑完記一行 `Display name update complete`，每個成員剛好落在一個計數裡：`updated`（改名並寫回）、`unchanged`（名稱沒變）、`skipped`（沒有群組或全部群組都查不到 profile）、`failed`（例外），加起來等於 `total`。`/logs` 的批次結果圖靠這些計數畫比例，漏算的人會讓比例失真（見 `docs/logging.md`「排程事件的批次結果圖」）
 
 **⚠️ 這裡一定要帶 `groupId` 查詢**：LINE 的 profile API 不帶 `groupId` 查的是「一對一好友」資料，社團成員多半只在群組互動、沒加 bot 為個人好友，不帶 `groupId` 幾乎必定回 404。2026-09-17 曾經因為漏帶這個參數，讓這支排程實質上永遠不會成功更新任何人，詳見 `docs/archive/code-review-2026-09-17.md` 第 5.1 節。
 
 ### 注意事項
 
-- 使用者必須在 `groups` 欄位裡至少有一個目前仍有效（bot 還在其中）的群組 ID 才查得到；若曾經在的所有群組都已離開，API 全部回 404，該使用者會被跳過且不影響其他人
-- 查詢 USERS 資料庫時會用 cursor 分頁抓完所有使用者（不受單次查詢 100 筆上限影響）；單一使用者更新失敗只會被個別 try/catch 隔離、記 log 後跳過，不會中斷整批
-- `getGroupMemberProfile()` 呼叫的 `profile-service.ts`/`getProfile()` 有摘要 log，跑這支批次作業時 `/logs` 會出現對應數量的 `'LINE get profile'` log 行（每個使用者一行）——這是預期行為，不是 bug，見 `docs/logging.md`。
-
-## 讀取快取重載
-
-**觸發時間：** 服務啟動時跑一次，之後每 15 分鐘一次（`setInterval`）
-
-**實作：** `src/schedulers/read-cache-refresh.ts`
-
-用整張 USERS 表和 People 表換掉報名／請假進鎖前查詢的讀取快取（`usersRepo.refreshCache`、`peopleRepo.refreshCache`）。為什麼要整表預載、快取怎麼失效，見 [ADR 0020](adr/0020-pre-lock-read-cache.md)。
-
-- 每輪包在 `runWithContext` 裡，`/logs` 上是一張「排程」卡片，「來自」顯示 `read-cache-refresh`。成功的連續幾張會折疊成一列（`docs/logging.md`「連續 R2 同步、讀取快取重載折疊成一列」）。
-- 兩張表各自 try/catch：一邊失敗記 warn `Read cache refresh failed: users`／`Read cache refresh failed: people`，另一邊照樣更新；失敗的那邊沿用舊快取，項目滿 30 分鐘就過期，改回直接查 Notion。
-- 兩邊都成功才記 info `Read cache refresh complete`，筆數放在 `entries: { users, people }` 物件裡。不放成頂層數字欄位，是因為 `/logs` 會把兩個以上的頂層數字畫成批次比例條，「users 對 people」的比例沒有意義。
-- 上一輪還沒跑完時，這一輪直接跳過，不會疊兩輪。
-- `/logs` 的「清除快取」按鈕（`clearAndReloadReadCaches`）會清空快取後立刻跑一輪。如果剛好有一輪正在跑，會先等它結束：那一輪是清除前開始的，結果會被丟掉，所以要再自己重跑一輪。
+- 成員的 `line_groups` 裡至少要有一個目前仍有效（bot 還在其中）的群組 ID 才查得到；曾經在的群組都已離開時，API 全部回 404，該成員會被跳過且不影響其他人。只出現在聊天室的人不會被同步
+- 單一成員更新失敗只會被個別 try/catch 隔離、記 log 後跳過，不會中斷整批
+- `getProfile()` 有摘要 log，跑這支批次作業時 `/logs` 會出現每人一行 `'LINE get profile'`，這是預期行為，見 `docs/logging.md`。
 
 ---
 
@@ -115,7 +100,7 @@
   - 12 月抓當年和隔年，其他月只抓當年。隔年還沒公布時回 `[]`，不算錯誤。
   - 丟掉 `星期六、星期日` 和軍人節（只有軍人放假）。名稱用 `name`，`補假` 這類 `name` 是 null 的改用 `description`。
 - 失敗時兩者都沿用上一次的結果，記一行 warn `AI group status refresh failed`／`AI holiday refresh failed`。假日要等隔天 00:05 或重啟才會再抓。
-- 每次執行包在 `runWithContext` 裡，`/logs` 上是「排程」卡片，「來自」顯示 `group-status-refresh`／`holiday-refresh`。成功的群組近況跟讀取快取重載折疊在一起（[logging.md](logging.md#連續-r2-同步讀取快取重載折疊成一列)）。
+- 每次執行包在 `runWithContext` 裡，`/logs` 上是「排程」卡片，「來自」顯示 `group-status-refresh`／`holiday-refresh`。成功的群組近況連續幾張會折疊成一列（[logging.md](logging.md#連續-r2-同步ai-群組近況折疊成一列)）。
 
 ## AI 群組記憶整理
 

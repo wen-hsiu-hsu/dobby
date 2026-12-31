@@ -10,7 +10,6 @@ import { formatDate, getNextSaturday, getSeasonNameForDate } from '../../utils/d
 import { withFreshCalendarEvent } from './with-fresh-calendar-event.js';
 import { logger } from '../../utils/logger.js';
 import { logOutcome, describeTargetRequest } from './outcome-log.js';
-import type { NotionUser } from '../../types/notion-models.js';
 
 // Also the wrapper's context, so its event-not-found line shares this `${LOG_CONTEXT} outcome` message.
 const LOG_CONTEXT = 'Leave handler';
@@ -24,8 +23,7 @@ interface MessageEvent {
 export async function handleLeave(
   event: MessageEvent,
   isCancel: boolean,
-  isAdmin = false,
-  actorUser?: NotionUser | null
+  isAdmin = false
 ): Promise<void> {
   const target = parseRegistrationTarget(event as any);
   const actorUserId = event.source.userId;
@@ -53,7 +51,7 @@ export async function handleLeave(
   let resolved, activeSeason;
   try {
     [resolved, activeSeason] = await Promise.all([
-      resolveTarget(target, event.source.userId, actorUser),
+      resolveTarget(target, event.source.userId),
       seasonRepo.findByNameCached(seasonName),
     ]);
   } catch (err) {

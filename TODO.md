@@ -15,11 +15,7 @@
 - [ ] 後台（`migration/hetzner`）的零打、請假名單跟 `@Dobby` 回覆一致：要等 bot 改讀 Postgres（計畫的 P5／P6）才能對照，現在 bot 還是讀 Notion。真手機操作已在 2026-12-31 測過
 - [ ] 全形 `＋`/`－` 符號 —— 程式碼已支援（`normalizeFullWidth()`），實際傳一次 `@Dobby ＋1` 驗證即可，不用改 code
 - [ ] 第一次正式 `display-name-update`（2026-09-28 週一 04:00）—— 到 `/logs` 排程分頁確認有跑完、更新筆數合理。USERS `groups` 殘留測試群組 ID 造成的 404 是預期的（見 `docs/overview.md`「從 n8n 遷移」）；2026-09-29 已清掉無關群組 ID，之後應少很多
-- [ ] 進鎖前讀取快取（[ADR 0020](docs/adr/0020-pre-lock-read-cache.md)）部署後，到 `/logs` 確認：
-    - 啟動後有一張「排程」卡片，「來自」是 `read-cache-refresh`，`Read cache refresh complete` 的 `entries` 筆數跟 USERS／People 表相符（本機 2026-10-05 是 users 33、people 41，Notion 那邊還沒對過）；之後每 15 分鐘一張，連續成功的會折疊成「讀取快取重載 × N」，也不會讓「重新整理」按鈕亮「有新 log」
-    - 在 Notion 改自己 USERS 的 `is_admin`，約 15 分鐘內（下一輪重載後）權限才跟著變，是預期的
-    - `/logs` 頁首「遮蔽 ID」右邊的「清除快取」：在 Notion 改季租名單或自己的 `is_admin` 後按一下，按鈕顯示「已清除並重載（N／M 筆）」，接著下的指令馬上反映新資料；`/logs` 多一張「來自」`read-cache-clear` 的卡片，沒被折疊進定時重載
-- [ ] AI 群組近況與假日（[`docs/ai.md`](docs/ai.md#群組近況與假日)）部署後（需 `AI_ENABLED=true`），到 `/logs` 排程分頁確認：`AI group status refresh complete` 的名額、請假人數跟 `@Dobby next` 的卡片一致；`AI holiday refresh complete` 有出現（Pi 連得到假日 API）；群組近況併在「讀取快取重載 × N」裡。再到群組問一次「Dobby 這週還有名額嗎」看回答
+- [ ] AI 群組近況與假日（[`docs/ai.md`](docs/ai.md#群組近況與假日)）部署後（需 `AI_ENABLED=true`），到 `/logs` 排程分頁確認：`AI group status refresh complete` 的名額、請假人數跟 `@Dobby next` 的卡片一致；`AI holiday refresh complete` 有出現（Pi 連得到假日 API）；群組近況連續幾張折疊成「AI 群組近況重讀 × N」。再到群組問一次「Dobby 這週還有名額嗎」看回答
 - [ ] AI 群組記憶（[`docs/ai.md`](docs/ai.md#群組記憶)）部署後（需 `AI_ENABLED=true`）：私訊 Dobby `@Dobby 記住 測試記憶` → `@Dobby 記憶` 看得到 → 到群組召喚一次，回答可能帶到它 → `@Dobby 忘記 <編號>`。隔天 08:10 後到 `/logs` 排程分頁看「來自」`memory-summary` 的卡片，`AI memory summary` 的 `outcome`、`added` 合理，再用 `@Dobby 記憶` 看 AI 記了什麼，有不該記的（報名、付款、個人的事）用 `忘記` 刪掉並回報
 - [ ] Pi `/logs` footer 的「R2 備份」徽章：確認 R2 同步有啟用、最近一次成功（徽章語意見 `docs/logging.md`）。本機 log 只留約 7 天，季末對帳要靠 R2（`/logs` 讀不到 R2，要下載後用 `jq` 查）
 - [ ] 報名／請假 Flex 卡（[ADR 0010](docs/adr/0010-registration-status-flex-card.md)）：另加深色模式；文字疊在照片上仍清楚（深淺色漸層遮罩都看）；底部三顆按鈕 `+1 零打`／`−1 零打`／`請假`

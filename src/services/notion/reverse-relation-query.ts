@@ -2,7 +2,7 @@ import { notionPost } from './notion-fetch.js';
 import { logger } from '../../utils/logger.js';
 import type { PageObjectResponse } from '@notionhq/client/build/src/api-endpoints.js';
 
-// 跟 users-repository.ts 的 findAll、display-name-update.ts 一樣，連續呼叫之間間隔 400ms（Notion 約 3 req/s）
+// 連續呼叫之間間隔 400ms（Notion 約 3 req/s）
 const THROTTLE_MS = 400;
 
 /**

@@ -9,34 +9,22 @@ import * as notionFetch from '../../services/notion/notion-fetch.js';
 import { clearAllReadCaches } from '../../services/notion/read-cache.js';
 import { runWithContext } from '../../utils/request-context.js';
 import { handleMessage } from '../message-handler.js';
+import { ALICE, BOB, seedMembers, useTestDatabase } from '../../test-utils/database.js';
+import { query } from '../../services/db/pool.js';
 
 vi.mock('../../services/notion/notion-fetch.js');
 vi.mock('../../config/line.js');
 vi.mock('../../services/mutex.js');
 vi.mock('../../services/ai/workers-ai-client.js');
 
+useTestDatabase();
+beforeEach(() => seedMembers(ALICE, BOB));
+
 const GROUP = 'group-ai';
 const inGroup = { userId: 'user-alice', groupId: GROUP };
 
-function users({ customName = '', isAdmin = false } = {}) {
-  return {
-    results: [
-      {
-        id: 'user-page-1',
-        object: 'page',
-        properties: {
-          user_id: { type: 'title', title: [{ plain_text: 'user-alice' }] },
-          'Custom Name': { type: 'rich_text', rich_text: customName ? [{ plain_text: customName }] : [] },
-          'Registered name': { type: 'relation', relation: [{ id: 'person-1' }], has_more: false },
-          is_admin: { type: 'checkbox', checkbox: isAdmin },
-          message_counts: { type: 'number', number: 0 },
-          groups: { type: 'multi_select', multi_select: [] },
-          'multi-chat': { type: 'multi_select', multi_select: [] },
-        },
-      },
-    ],
-  };
-}
+const setAlice = (lineDisplayName: string, isAdmin = false) =>
+  query('UPDATE members SET line_display_name = $1, is_admin = $2 WHERE line_user_id = $3', [lineDisplayName, isAdmin, 'user-alice']);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -52,7 +40,8 @@ afterEach(() => {
 
 describe('conversation window writes', () => {
   it('records group chat with the sender name and scrubbed text', async () => {
-    const bot = createTestBot({ users: users({ customName: '阿明' }) });
+    await setAlice('阿明');
+    const bot = createTestBot();
 
     await bot.run('我的電話 0912-345-678', { ...inGroup, messageId: 'm-1' });
 
@@ -62,7 +51,8 @@ describe('conversation window writes', () => {
   });
 
   it("records an admin's chat too", async () => {
-    const bot = createTestBot({ users: users({ customName: '阿明', isAdmin: true }) });
+    await setAlice('阿明', true);
+    const bot = createTestBot();
 
     await bot.run('今天好熱', inGroup);
 
@@ -70,7 +60,8 @@ describe('conversation window writes', () => {
   });
 
   it('names a sender with no USERS record 某人', async () => {
-    const bot = createTestBot({ users: { results: [] } });
+    await query('DELETE FROM members');
+    const bot = createTestBot();
 
     await bot.run('今天好熱', inGroup);
 
@@ -172,7 +163,8 @@ describe('interjection', () => {
       completionTokens: 20,
       neurons: 30,
     });
-    const bot = createTestBot({ users: users({ customName: '阿明' }) });
+    await setAlice('阿明');
+    const bot = createTestBot();
 
     const replies = [];
     for (const [i, text] of ['晚上吃什麼', '鹽酥雞', '好喔', '幾點', '八點'].entries()) {

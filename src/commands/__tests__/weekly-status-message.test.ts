@@ -4,7 +4,7 @@ import { cardHeroSummary } from '../registration/__tests__/card-nav.js';
 import { FLEX_ASSET_ROOT, FLEX_ICONS } from '../../config/flex-assets.js';
 import * as peopleRepo from '../../services/notion/people-repository.js';
 import type { EventOccupancy } from '../../services/notion/event-occupancy.js';
-import type { CalendarEvent, SeasonRecord, PersonRecord } from '../../types/notion-models.js';
+import type { CalendarEvent, SeasonRecord, PersonRecord } from '../../types/models.js';
 
 vi.mock('../../services/notion/people-repository.js');
 

@@ -11,7 +11,6 @@ import { handleSeasonAnnouncement } from './season-announcement.js';
 import { handleMemory } from './memory.js';
 import { handleRegistration } from './registration/registration-handler.js';
 import { handleLeave } from './registration/leave-handler.js';
-import type { NotionUser } from '../types/notion-models.js';
 
 interface CommandEvent {
   replyToken: string;
@@ -22,8 +21,7 @@ interface CommandEvent {
 export async function routeCommand(
   command: ParsedCommand,
   event: CommandEvent,
-  isAdmin: boolean,
-  actorUser?: NotionUser | null
+  isAdmin: boolean
 ): Promise<void> {
   switch (command.type) {
     case CommandType.INTRODUCE:
@@ -57,14 +55,14 @@ export async function routeCommand(
       break;
     case CommandType.REGISTRATION: {
       const delta = parseInt(command.delta ?? '+1', 10);
-      await handleRegistration(event as any, delta, isAdmin, actorUser);
+      await handleRegistration(event as any, delta, isAdmin);
       break;
     }
     case CommandType.LEAVE:
-      await handleLeave(event as any, false, isAdmin, actorUser);
+      await handleLeave(event as any, false, isAdmin);
       break;
     case CommandType.CANCEL_LEAVE:
-      await handleLeave(event as any, true, isAdmin, actorUser);
+      await handleLeave(event as any, true, isAdmin);
       break;
     default:
       // Unknown command - ignore

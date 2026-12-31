@@ -1,10 +1,11 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { createTestBot } from '../../test-utils/index.js';
 import * as notionFetch from '../../services/notion/notion-fetch.js';
 import { logger } from '../../utils/logger.js';
 import { BADGE_COLORS } from '../flex-card-parts.js';
 import { FLEX_ICONS } from '../../config/flex-assets.js';
 import { heroTitleOf, listNamesOf } from './name-list-nav.js';
+import { ALICE, BOB, seedMembers, useTestDatabase } from '../../test-utils/database.js';
 
 vi.mock('../../services/notion/notion-fetch.js');
 vi.mock('../../config/line.js');
@@ -12,6 +13,9 @@ vi.mock('../../services/mutex.js');
 vi.mock('../../utils/logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
+
+useTestDatabase();
+beforeEach(() => seedMembers(ALICE, BOB));
 
 describe('handleParticipants (@Dobby participants / people / 報名人)', () => {
   afterEach(() => {

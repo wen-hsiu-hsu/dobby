@@ -4,7 +4,6 @@ import { readRecentLogs, MAX_WINDOW_DAYS, type LogEntry } from '../utils/log-rea
 import { getLogLevel } from '../utils/logger.js';
 import { getR2SyncStatus, type R2SyncStatus } from '../utils/log-upload.js';
 import { logsAuthMiddleware } from '../middleware/logs-auth.js';
-import { clearAndReloadReadCaches } from '../schedulers/read-cache-refresh.js';
 import {
   groupPairedEntries,
   buildFlowGroups,
@@ -86,10 +85,9 @@ const KIND_META: Record<EventKind, { label: string; bucket: EventBucket; css: st
 const DEGRADATION_EXPLANATIONS: Record<string, string> = {
   'Could not get user profile': 'LINE profile API 呼叫失敗，這筆只能用 userId 顯示，看不到顯示名稱。',
   'buildMemberJoinedWelcome error, using fallback': '讀取歡迎詞失敗，送出的是內建的備用文案，不是社團自訂內容。',
-  'User tracking failed (non-blocking)': '使用者記錄的建立或更新（訊息計數、群組清單）失敗。已知使用者不影響這次回覆，只是統計可能少算一筆；若這位使用者還沒有記錄、又剛好下了指令，指令會回「找不到您的帳號」，再打一次即可。',
-  'People list already has this name, skipped auto-link': '人員清單已有同名頁面，為避免連錯人沒有自動建立或連結；需要管理員確認後手動設定這位使用者的 Registered name。',
-  'Failed to create people record for new user (non-blocking)': '新使用者的人員清單頁面建立失敗（非 Notion API 錯誤），USERS 記錄照常建立，但沒有連結 Registered name，之後也不會自動重試。',
-  'Failed to record joined member (non-blocking)': '新成員的 USERS 記錄寫入逾時或發生非 Notion API 的錯誤，歡迎訊息照常送出。逾時的話寫入仍在背景進行、多半會成功；真的沒寫進去時，會在他之後於該群組發言時補上。',
+  'User tracking failed (non-blocking)': '成員資料的建立或更新（發言數、群組清單）失敗。已知使用者不影響這次回覆，只是統計可能少算一筆；若這位使用者還沒有記錄、又剛好下了指令，指令會回「找不到您的帳號」，再打一次即可。',
+  'Roster name already taken, left empty': '新使用者的 LINE 名稱跟名冊上另一位成員一樣，為避免認錯人，名冊名先留空。確認是同一個人的話，請管理員在後台把新的這位「合併」到名冊上那位。',
+  'Failed to record joined member (non-blocking)': '新成員的資料沒有寫入，歡迎訊息照常送出。他之後在群組發言時會再建立。',
 };
 
 /**
@@ -483,9 +481,9 @@ function aiResponderEntry(group: FlowGroup): LogEntry | undefined {
  *
  * 以下兩層只給加這行之前寫下的舊 log 檔用：先看 debug 層的
  * `Routing command`/`Auto-reply lookup`；再沒有就退而用「這個流程有沒有
- * Notion 呼叫」猜。這個猜法在 info 下並不準——`message-handler.ts` 對每則
- * 文字訊息都會查一次 USERS（群組／room 還會累加發言數），閒聊也有 Notion
- * 呼叫，所以舊的 info log 檔裡文字訊息幾乎都會被判成指令。
+ * Notion 呼叫」猜。這個猜法在 info 下並不準——寫下那些舊 log 時 `message-handler.ts`
+ * 對每則文字訊息都會查一次 Notion USERS，閒聊也有 Notion 呼叫，所以舊的 info log 檔裡
+ * 文字訊息幾乎都會被判成指令。
  */
 function groupKind(group: FlowGroup): EventKind {
   if (!group.start) return 'schedule';
@@ -656,16 +654,19 @@ function matchesScheduleMarker(msg: string, marker: string): boolean {
  * 匯出、分頁徽章數字都照舊逐筆計算。狀態不是「完成」的那一輪（例如某個
  * 檔案上傳失敗）不收進來，會打斷連續的一串、照常單獨顯示，異常不會被藏起來。
  */
-const MERGE_LABELS: Record<string, string> = { 'r2-sync': 'R2 備份同步', 'read-cache-refresh': '讀取快取重載' };
+const MERGE_LABELS: Record<string, string> = {
+  'r2-sync': 'R2 備份同步',
+  'read-cache-refresh': '讀取快取重載',
+  'group-status-refresh': 'AI 群組近況重讀',
+};
 
 /**
- * 排程來源（SCHEDULE_ORIGIN_MARKERS 的 slug）→ 折疊用的 key。AI 群組近況每 10 分鐘重讀一次
- * Notion，跟讀取快取重載共用 key：分開的話兩種交錯出現，相鄰的同類卡片太少，幾乎折不起來。
+ * 排程來源（SCHEDULE_ORIGIN_MARKERS 的 slug）→ 折疊用的 key。`read-cache-refresh` 只出現在舊 log 檔。
  */
 const MERGEABLE_ORIGINS: Record<string, string> = {
   'log-upload': 'r2-sync',
   'read-cache-refresh': 'read-cache-refresh',
-  'group-status-refresh': 'read-cache-refresh',
+  'group-status-refresh': 'group-status-refresh',
 };
 
 function eventMergeKey(kind: EventKind, origin: string, status: EventStatus): string | null {
@@ -811,10 +812,8 @@ function groupPreview(group: FlowGroup): string {
   // 沒有 LINE 回覆/推播可用時，用這個流程裡最後一筆通用單行 log（例如排程
   // 作業結束時的摘要 log）當預覽，比固定公式更能反映實際發生了什麼——不用
   // 為新的摘要 log 訊息另外寫規則，通用渲染器的欄位一樣會自動出現。
-  // `Mutex task finished` 不當預覽：它在任務真正結束時才寫出，fire-and-forget 的
-  // trackUser 會讓它排在 `Event processed` 後面、變成群組閒聊的最後一筆；它的
-  // key 又可能是 `user-track-${userId}`，當預覽會把卡片上本該遮蔽的 userId 明文
-  // 露出來（mutex.ts 的 logSummary）。
+  // `Mutex task finished` 不當預覽：它是鎖的耗時摘要，不是事件做了什麼；舊 log 檔的 key
+  // 可能是 `user-track-${userId}`，當預覽會把卡片上本該遮蔽的 userId 明文露出來。
   const singles = group.misc.filter(
     (r): r is SingleRow => r.kind === 'single' && !PREVIEW_EXCLUDED_MSGS.has(String(r.entry.msg ?? ''))
   );
@@ -1079,8 +1078,8 @@ function singleStepTimeline(entry: LogEntry): TimelineStep {
 
 /**
  * 起點固定第一步；其餘（Notion 呼叫、雜項、終點回覆）全部依實際時間混排。
- * 終點不固定放最後：fire-and-forget 的 `trackUser`（USERS 重查、累加發言數
- * PATCH、`Mutex task finished`）常在回覆送出之後才完成，固定放最後會讓畫面
+ * 終點不固定放最後：fire-and-forget 的 `trackUser`（累加發言數的 `UPDATE`）
+ * 可能在回覆送出之後才完成，固定放最後會讓畫面
  * 看起來像它們發生在回覆之前。終點仍保留「終點」標示，只是不一定是最後一步。
  */
 function buildTimeline(group: FlowGroup): TimelineStep[] {
@@ -1657,8 +1656,6 @@ function renderHtml(entries: LogEntry[], days: number, token: string): string {
     #search:focus { border-color: #7c72c4; }
     button { cursor: pointer; font-family: inherit; }
     #mask-btn { font-size: 12px; font-weight: 500; border-radius: 8px; padding: 7px 12px; color: #d2cefd; border: 1px solid #5d5294; background: #201c33; }
-    #cache-btn { font-size: 12px; color: #8b8fa3; background: transparent; border: 1px solid #262835; border-radius: 8px; padding: 7px 12px; }
-    #cache-btn:disabled { cursor: default; opacity: 0.6; }
     #refresh-btn { font-size: 12px; color: #8b8fa3; background: transparent; border: 1px solid #262835; border-radius: 8px; padding: 7px 12px; }
     #refresh-btn.has-new { color: #d2cefd; border-color: #5d5294; background: #201c33; font-weight: 500; }
     .level-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 500; font-family: ui-monospace, monospace; border-radius: 4px; padding: 5px 9px; flex: none; }
@@ -1829,7 +1826,6 @@ function renderHtml(entries: LogEntry[], days: number, token: string): string {
       <h1>🐶 Dobby Logs</h1>
       <input type="text" id="search" placeholder="搜尋指令、回覆、reqId、使用者…" oninput="applyFilters()">
       <button id="mask-btn" onclick="toggleMask()"><span class="id-masked">遮蔽 ID ●</span><span class="id-plain">顯示 ID ○</span></button>
-      <button id="cache-btn" onclick="clearReadCache()" title="清空快取並立刻從 Notion 重載">清除快取</button>
       <button id="refresh-btn" onclick="document.location.reload()">↻ 重新整理</button>
     </header>
 
@@ -2010,35 +2006,6 @@ function renderHtml(entries: LogEntry[], days: number, token: string): string {
 
     function toggleMask() {
       document.body.classList.toggle('masked');
-    }
-
-    // 頁面網址可能是 /logs 或 /logs/，相對路徑會解析錯，所以從 pathname 組。不用 regex 去尾端斜線：
-    // 這段 JS 在 TS template literal 裡，regex 的跳脫斜線會被吃掉、變成 // 註解，整個 script 語法錯誤。
-    function clearReadCache() {
-      const btn = document.getElementById('cache-btn');
-      btn.disabled = true;
-      btn.textContent = '清除中…';
-      const base = location.pathname.endsWith('/') ? location.pathname.slice(0, -1) : location.pathname;
-      const url = base + '/read-cache/clear?token=' + encodeURIComponent(LOGS_TOKEN);
-      fetch(url, { method: 'POST' })
-        .then((r) => {
-          if (!r.ok) throw new Error('clear failed: ' + r.status);
-          return r.json();
-        })
-        .then((result) => {
-          btn.textContent = result.users !== null && result.people !== null
-            ? '已清除並重載（' + result.users + '／' + result.people + ' 筆）'
-            : '已清除，重載失敗（改直接查 Notion）';
-        })
-        .catch(() => {
-          btn.textContent = '清除失敗';
-        })
-        .finally(() => {
-          setTimeout(() => {
-            btn.textContent = '清除快取';
-            btn.disabled = false;
-          }, 4000);
-        });
     }
 
     const NEW_LOG_CHECK_INTERVAL_MS = 20000;
@@ -2254,11 +2221,6 @@ export function createLogsRouter(logDir: string): Router {
     const tokenParam = req.query['token'];
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderHtml(entries, days, typeof tokenParam === 'string' ? tokenParam : ''));
-  });
-
-  // 頁首「清除快取」按鈕（ADR 0020）。用 POST，避免連結預覽、爬蟲之類的 GET 意外觸發。
-  router.post('/read-cache/clear', logsAuthMiddleware, async (_req: Request, res: Response) => {
-    res.json(await clearAndReloadReadCaches());
   });
 
   return router;

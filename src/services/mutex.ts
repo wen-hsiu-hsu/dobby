@@ -19,10 +19,9 @@ export function pendingTaskCount(key: string): number {
 }
 
 // Keys that are a bare ISO date (`withFreshCalendarEvent` locks by event date) carry
-// no user identity, so their summary can sit at info. Every other key — notably
-// `user-track-${userId}` — falls back to debug, so an unknown key format never puts a
-// userId into info-level logs (see ADR 0005). Allow-listing the safe format instead of
-// deny-listing userId keys keeps callers unchanged and fails safe for new keys.
+// no user identity, so their summary can sit at info. Every other key format falls back to
+// debug, so a key that carries a userId never reaches info-level logs (see ADR 0005).
+// Allow-listing the safe format instead of deny-listing unsafe ones fails safe for new keys.
 const INFO_SUMMARY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -52,8 +51,7 @@ export interface MutexOptions {
   /**
    * If the caller times out while `fn()` is still queued, skip `fn()` entirely, so the
    * caller can tell the user for certain that nothing was done. Opt-in: only for callers
-   * whose dropped work is safe to lose and that report it — `trackUser` must not drop
-   * a message-count update just because the queue was slow.
+   * whose dropped work is safe to lose and that report it.
    */
   cancelIfNotStarted?: boolean;
 }

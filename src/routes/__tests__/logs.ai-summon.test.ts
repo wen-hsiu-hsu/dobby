@@ -3,7 +3,6 @@ import request from 'supertest';
 import express from 'express';
 
 vi.mock('../../utils/log-upload.js', () => ({ getR2SyncStatus: vi.fn().mockReturnValue({ enabled: false }) }));
-vi.mock('../../schedulers/read-cache-refresh.js', () => ({ clearAndReloadReadCaches: vi.fn() }));
 vi.mock('../../utils/log-reader.js', () => ({ MAX_WINDOW_DAYS: 7, readRecentLogs: vi.fn() }));
 
 import { readRecentLogs } from '../../utils/log-reader.js';
