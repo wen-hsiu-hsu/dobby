@@ -52,13 +52,6 @@ const bot = createTestBot({
     results: [{ id: 'season-1', properties: { /* ... */ } }]
   }
 });
-
-// 自訂 announcement blocks
-const bot = createTestBot({
-  blocks: {
-    'my-page-id': { results: [{ type: 'paragraph', paragraph: { rich_text: [{ plain_text: '...' }] } }] }
-  }
-});
 ```
 
 ### UserContext
@@ -79,7 +72,7 @@ await bot.run('@Dobby +1', {
 
 ### 什麼時候不用 createTestBot
 
-`routePost`／`routeGet`（`create-test-bot.ts`）只依 DB ID 路由到對應 fixture（`GET /pages/<id>` 例外：先在 users、再在 people fixture 裡找同 id 的頁面，`trackUser` 重讀發話者 USERS 頁就是走這條），**不解析 Notion query 的 filter body**——所以像「`seasonRepo.findByName(name)` vs `seasonRepo.findAll()[0]`」這種差異，在 `createTestBot` 底下永遠回傳一樣的結果，測不出行為差異。分頁版的 `notionGetAllResults` 只接 `/blocks/<pageId>/children`（也走 `routeGet`，只回傳 fixture 的 `results`，不會跟著 `has_more` 抓下一頁，所以分頁行為同樣測不出來）；其他路徑（例如 relation 剛好 25 筆時 `getFullRelation` 打的 `/pages/<id>/properties/<propId>`）會直接丟錯，要測就手動 mock。
+`routePost`／`routeGet`（`create-test-bot.ts`）只依 DB ID 路由到對應 fixture（`GET /pages/<id>` 例外：先在 users、再在 people fixture 裡找同 id 的頁面，`trackUser` 重讀發話者 USERS 頁就是走這條），**不解析 Notion query 的 filter body**——所以像「`seasonRepo.findByName(name)` vs `seasonRepo.findAll()[0]`」這種差異，在 `createTestBot` 底下永遠回傳一樣的結果，測不出行為差異。分頁版的 `notionGetAllResults` 沒有任何 fixture：呼叫到（例如 relation 剛好 25 筆時 `getFullRelation` 打的 `/pages/<id>/properties/<propId>`）會直接丟錯，要測就手動 mock。
 
 遇到這種要斷言「呼叫了哪個 repository 函式／帶什麼參數」的情境，改用手動 `vi.mock()` 直接 mock 該 repository 模組，斷言呼叫參數即可（見
 `src/commands/registration/__tests__/leave-handler.test.ts`）。這不是隨意繞過慣例——只有在 `createTestBot` 的 fixture routing 結構性測不出來時才這樣做；其他情境仍優先用 `createTestBot`。手動 mock 報名／請假 handler 時要 mock 的是 `seasonRepo.findByNameCached`、`peopleRepo.findNameByPageId`，不是 `findByName`／`findByPageIds`（ADR 0020）。
@@ -87,6 +80,24 @@ await bot.run('@Dobby +1', {
 ### 讀取快取
 
 USERS、People 姓名、季資料的讀取快取（`src/services/notion/read-cache.ts`）是模組層級的狀態。`setup.ts` 在每個測試前呼叫 `clearAllReadCaches()` 清空，不用自己清。同一個測試裡連續 `run()` 兩次，第二次會命中第一次存下的 USERS／季資料，不會再打 Notion。要斷言 Notion 呼叫次數時，記得把這點算進去。
+
+---
+
+## 資料庫
+
+公告和付款方式在 Postgres，不在 fixture。會讀到它們的測試檔在最上層呼叫一次 `useTestDatabase()`，再用 `seedAnnouncements`／`seedPaymentMethods` 放資料（`src/test-utils/database.ts`）：
+
+```ts
+import { seedAnnouncements, useTestDatabase } from '../test-utils/database.js';
+
+useTestDatabase();
+
+await seedAnnouncements({ INTRODUCE: '嗨，我是 {MANAGER} 的小幫手' });
+```
+
+每個測試檔有自己的資料庫（從依 `db/schema.sql` 建好的範本複製），每個測試前清空。伺服器由 `global-setup.ts` 準備：設了 `TEST_DATABASE_URL` 就用那一台（帳號要能建資料庫，CI 用這個），沒設就自動起一個名為 `dobby-test-db` 的 Docker 容器（`127.0.0.1:55432`，資料放記憶體，不用時 `docker rm -f dobby-test-db`）。Docker 沒開的話，只有用到資料庫的測試檔會失敗。
+
+不需要真的資料庫的測試（手動 mock repository 的那種）mock `services/db/*-repository.js` 就好。
 
 ---
 
@@ -100,8 +111,6 @@ USERS、People 姓名、季資料的讀取快取（`src/services/notion/read-cac
 | `season.json` | Season DB query response |
 | `people.json` | People DB query response |
 | `users.json` | Users DB query response |
-| `announcement.json` | Announcement DB query response |
-| `blocks/<pageId>.json` | Blocks for a specific page |
 
 ### 更新 Fixture（對齊真實 API）
 

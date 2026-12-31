@@ -1,5 +1,7 @@
 # 付款資訊改用 Flex 卡，資料改讀 PAYMENT_V2 的表格
 
+> 後續變更：見 [ADR 0026](0026-postgres-filament-on-hetzner.md)（公告和付款方式改存 Postgres，現在的格式見 [announcements.md](../announcements.md)）
+
 `@Dobby 付款` 原本讀「所有公告」的 `PAYMENT` 頁面，把內文轉成純文字回一則訊息。其他指令改成 Flex 卡時（[ADR 0010](0010-registration-status-flex-card.md)～[ADR 0013](0013-name-list-flex-card.md)），付款曾經評估過一次，當時決定不改。2026-10-01 使用者重新提出，這次改了。以下記錄取捨。
 
 **之前不改的原因：Flex 卡不能長按複製。** 付款訊息最常見的用途是複製帳號去轉帳。純文字可以長按複製，Flex 卡片的文字不行，所以卡片要有 clipboard action 的「複製」按鈕才划算。按鈕需要一個確定的帳號字串。如果從內文用 regex 抓，管理員改個格式就會抓錯或抓不到，而且不會有任何地方報錯。如果把帳號拆成資料庫欄位，又要改「所有公告」的資料庫結構，當時使用者擔心影響其他公告頁。

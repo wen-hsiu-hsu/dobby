@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
-      # 匯入腳本的端到端測試用（src/__tests__/migrate-from-notion）
+      # bot 的資料庫測試（src/test-utils/global-setup.ts）和匯入腳本的端到端測試（src/__tests__/migrate-from-notion）用
       postgres:
         image: postgres:17.12-alpine
         env:

@@ -40,7 +40,3 @@ export interface PersonRecord {
   hasPaid: boolean;
 }
 
-export interface AnnouncementRecord {
-  pageId: string;
-  name: string;
-}

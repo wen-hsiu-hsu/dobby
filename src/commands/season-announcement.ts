@@ -1,18 +1,17 @@
-import * as announcementRepo from '../services/notion/announcement-repository.js';
+import * as announcementRepo from '../services/db/announcement-repository.js';
 import * as seasonRepo from '../services/notion/season-repository.js';
 import * as peopleRepo from '../services/notion/people-repository.js';
 import * as calendarRepo from '../services/notion/calendar-repository.js';
 import * as usersRepo from '../services/notion/users-repository.js';
 import type { messagingApi } from '@line/bot-sdk';
-import { blocksToText, blocksToSections, readHeaderTable } from '../services/notion/blocks-to-text.js';
-import type { NestedBlock } from '../services/notion/blocks-to-text.js';
-import { tablesToText, parsePaymentTable, paymentExtraText } from '../services/notion/payment-methods.js';
+import { blocksToText, blocksToSections, readHeaderTable, tableToText } from '../services/markdown.js';
+import type { MarkdownBlock, TableBlock } from '../services/markdown.js';
 import { replyMessage } from '../services/line/reply-service.js';
 import { parseSeasonInput, getPreviousSeasonName, formatSeasonTitle, getSeasonQuarter, groupDatesByMonth } from '../utils/date-utils.js';
 import { logger } from '../utils/logger.js';
 import { COURTS_DENSITY } from './registration/capacity-calculator.js';
-import { NEWS_TEMPLATE_PAGE_NAME, loadPaymentPage, paymentPageText, renderNews, splitIntoTextMessages } from './news.js';
-import type { PaymentPage } from './news.js';
+import { NEWS_TEMPLATE_KEY, tryLoadPayment, paymentResultText, renderNews, splitIntoTextMessages } from './news.js';
+import type { PaymentResult } from './news.js';
 import { truncateAltText } from './flex-card-parts.js';
 import { fitsBubbleSizeLimit } from './name-list-card.js';
 import { buildSeasonBubble, seasonCardToText } from './season-card.js';
@@ -24,8 +23,8 @@ import type { SeasonCardItem, SeasonCardParams } from './season-card.js';
 // calculateTotalSlots() 不同，但「每面場地幾人」這個數字本身共用同一來源。
 
 // 三則公告之間的分隔線（NEW_SEASON 模板專用），bot 依此切成多則 LINE 訊息回覆。
-// 跟區塊內部用來斷行的單一 "—"（Notion 分隔線區塊）不同，不要搞混。
-// 只認「整個段落就是這 8 個字」的段落：要拿區塊切段才能保留 Notion 的標題給卡片用。
+// 跟區塊內部用來斷行的單一 "—"（公告裡的 `---`）不同，不要搞混。
+// 只認「整行就是這 8 個字」：要拿區塊切段才能保留標題給卡片用。
 const BLOCK_DIVIDER = '————————';
 
 // 含這個變數的那一段回純文字（給管理員貼到 LINE 記事本），其他段都畫成卡片。
@@ -58,36 +57,37 @@ function applyPlaceholders(text: string, values: Record<string, string>): string
   return text.replace(/\{([A-Z0-9_]+)\}/g, (match, key: string) => values[key] ?? match);
 }
 
-// 卡片裡整個段落只有 {PAYMENT_V2} 時，畫成跟付款卡一樣的付款列（帳號有複製按鈕）；
-// 夾在其他文字裡的 {PAYMENT_V2} 照一般變數代入成純文字。
+// 卡片裡整行只有 {PAYMENT_V2} 時，畫成跟付款卡一樣的付款列（帳號有複製按鈕）；
+// 跟其他文字同一行的 {PAYMENT_V2} 照一般變數代入成純文字。
 const PAYMENT_PLACEHOLDER = '{PAYMENT_V2}';
 
-function isPaymentBlock(block: NestedBlock): boolean {
-  return block.type === 'paragraph' && blocksToText([block]).trim() === PAYMENT_PLACEHOLDER;
+function isPaymentBlock(block: MarkdownBlock): boolean {
+  return block.kind === 'text' && block.text.trim() === PAYMENT_PLACEHOLDER;
 }
 
 /**
- * 付款區塊。PAYMENT_V2 的表格讀得懂就用付款卡的版面；讀不到頁面、或表格改壞時，
+ * 付款區塊。有付款方式就用付款卡的版面；讀不到、或一種都沒有時，
  * 「付款方式」底下改放純文字（跟 @Dobby 公告的 {PAYMENT_V2} 同一段，包括讀取失敗的提示），不讓整張卡失敗。
  */
-function paymentItem(page: PaymentPage): SeasonCardItem {
-  const methods = 'blocks' in page ? parsePaymentTable(page.blocks) : null;
-  if (methods && 'blocks' in page) return { kind: 'payment', methods, extraText: paymentExtraText(page.blocks) };
-  return { kind: 'section', heading: PAYMENT_HEADING, body: paymentPageText(page) };
+function paymentItem(payment: PaymentResult): SeasonCardItem {
+  if (!('notice' in payment) && payment.methods.length > 0) {
+    return { kind: 'payment', methods: payment.methods, extraText: payment.note };
+  }
+  return { kind: 'section', heading: PAYMENT_HEADING, body: paymentResultText(payment) };
 }
 
-function isDividerBlock(block: NestedBlock): boolean {
-  if (block.type !== 'paragraph') return false;
-  const text = blocksToText([block]).trim();
+function isDividerBlock(block: MarkdownBlock): boolean {
+  if (block.kind !== 'text') return false;
+  const text = block.text.trim();
   if (text === BLOCK_DIVIDER) return true;
-  // 分隔線跟其他字擠在同一段（Shift+Enter 換行）或多打了 —，不會切段，卡片會少一張或整份變成純文字，
+  // 分隔線跟其他字擠在同一行或多打了 —，不會切段，卡片會少一張或整份變成純文字，
   // 管理員只會看到「卡片怎麼不見了」，所以留一筆 log 方便從 /logs 找原因
-  if (text.includes(BLOCK_DIVIDER)) logger.warn({ text }, 'NEW_SEASON paragraph contains the divider but is not a divider on its own; not splitting here');
+  if (text.includes(BLOCK_DIVIDER)) logger.warn({ text }, 'NEW_SEASON line contains the divider but is not a divider on its own; not splitting here');
   return false;
 }
 
-function splitByDivider(blocks: NestedBlock[]): NestedBlock[][] {
-  const parts: NestedBlock[][] = [[]];
+function splitByDivider(blocks: MarkdownBlock[]): MarkdownBlock[][] {
+  const parts: MarkdownBlock[][] = [[]];
   for (const block of blocks) {
     if (isDividerBlock(block)) parts.push([]);
     else parts[parts.length - 1]!.push(block);
@@ -95,13 +95,13 @@ function splitByDivider(blocks: NestedBlock[]): NestedBlock[][] {
   return parts;
 }
 
-// 卡片裡的表格依標題列的欄名決定版面（不看是第幾張卡片），管理員在 Notion 增刪、調整列都不用改程式。
+// 卡片裡的表格依標題列的欄名決定版面（不看是第幾張卡片），管理員增刪、調整列都不用改程式。
 // 有 `column` 欄的是數據格，有 `highlight_title` 欄的是螢光大數字，見 season-card.ts。
 const STAT_COLUMNS = { title: '標題', prefix: '內容前綴', value: '內容', suffix: '內容後綴', note: '備註', width: 'column' } as const;
 const HIGHLIGHT_COLUMNS = { title: '標題', amount: '副標題', content: '內容', note: '備註', highlight: 'highlight_title' } as const;
 
 // 表格內容整塊消失時記一筆 warn：管理員只會看到「卡片少了一塊」，要能從 /logs 找到原因
-function tableItem(block: NestedBlock, fill: (t: string) => string): SeasonCardItem | null {
+function tableItem(block: TableBlock, fill: (t: string) => string): SeasonCardItem | null {
   const table = readHeaderTable(block);
   if (table !== null && table.length === 0) {
     logger.warn('NEW_SEASON table has only a header row; skipping it');
@@ -139,16 +139,16 @@ function tableItem(block: NestedBlock, fill: (t: string) => string): SeasonCardI
     return highlightRows.length > 0 ? { kind: 'highlights', rows: highlightRows } : null;
   }
   // 認不得的表格（沒開標題列、欄名不對）：每列串成一行當一般文字，至少內容不會消失
-  const body = fill(tablesToText([block])).trim();
+  const body = fill(tableToText(block)).trim();
   logger.warn({ hasHeader: table !== null }, 'NEW_SEASON table has neither a column nor a highlight_title column; rendering it as plain text');
   // fromTable：段首就是這種表格時，不能把它的第一列拿去當卡片標題
   return body ? { kind: 'section', heading: '', body, fromTable: true } : null;
 }
 
-/** 一段模板（兩條 `————————` 之間）由上到下轉成卡片項目：表格各自一項，表格之間的文字依 Notion 標題切段。 */
-function buildCardItems(blocks: NestedBlock[], fill: (t: string) => string, payment: SeasonCardItem): SeasonCardItem[] {
+/** 一段模板（兩條 `————————` 之間）由上到下轉成卡片項目：表格各自一項，表格之間的文字依標題切段。 */
+function buildCardItems(blocks: MarkdownBlock[], fill: (t: string) => string, payment: SeasonCardItem): SeasonCardItem[] {
   const items: SeasonCardItem[] = [];
-  let run: NestedBlock[] = [];
+  let run: MarkdownBlock[] = [];
   const flushText = () => {
     // 先切段再代入：變數值裡的換行（例如 {PLAY_DATES}）不會被誤認成段落邊界
     for (const s of blocksToSections(run)) {
@@ -159,7 +159,7 @@ function buildCardItems(blocks: NestedBlock[], fill: (t: string) => string, paym
     run = [];
   };
   for (const block of blocks) {
-    if (block.type === 'table') {
+    if (block.kind === 'table') {
       flushText();
       const item = tableItem(block, fill);
       if (item) items.push(item);
@@ -175,8 +175,8 @@ function buildCardItems(blocks: NestedBlock[], fill: (t: string) => string, paym
 }
 
 /**
- * 卡片標題取該段第一行：模板每段開頭都是一行沒有 Notion 標題的文字（例如「中華科大 - {SEASON_TITLE}」），
- * 那一行拿去當標題，同一段剩下的行留在內文。段落一開頭就是 Notion 標題或表格時，改用季度當卡片標題。
+ * 卡片標題取該段第一行：模板每段開頭都是一行不是標題的文字（例如「中華科大 - {SEASON_TITLE}」），
+ * 那一行拿去當標題，同一段剩下的行留在內文。段落一開頭就是標題或表格時，改用季度當卡片標題。
  */
 function takeCardTitle(items: SeasonCardItem[], fallbackTitle: string): SeasonCardParams {
   const [first, ...rest] = items;
@@ -207,8 +207,8 @@ export async function handleSeasonAnnouncement(replyToken: string, isAdmin: bool
   }
 
   try {
-    const template = await announcementRepo.findByName('NEW_SEASON');
-    if (!template) {
+    const templateBlocks = await announcementRepo.findByKey('NEW_SEASON');
+    if (!templateBlocks) {
       await replyMessage(replyToken, [{ type: 'text', text: '找不到 NEW_SEASON 公告模板' }]);
       return;
     }
@@ -245,16 +245,14 @@ export async function handleSeasonAnnouncement(replyToken: string, isAdmin: bool
       return;
     }
 
-    const news = await announcementRepo.findByName(NEWS_TEMPLATE_PAGE_NAME);
-    if (!news) {
-      await replyMessage(replyToken, [{ type: 'text', text: `找不到 ${NEWS_TEMPLATE_PAGE_NAME} 公告內容` }]);
+    const newsBlocks = await announcementRepo.findByKey(NEWS_TEMPLATE_KEY);
+    if (!newsBlocks) {
+      await replyMessage(replyToken, [{ type: 'text', text: `找不到 ${NEWS_TEMPLATE_KEY} 公告內容` }]);
       return;
     }
 
-    const [templateBlocks, newsBlocks, paymentPage, users, playDates, people] = await Promise.all([
-      announcementRepo.getBlocks(template.pageId),
-      announcementRepo.getBlocks(news.pageId),
-      loadPaymentPage(),
+    const [paymentResult, users, playDates, people] = await Promise.all([
+      tryLoadPayment(),
       usersRepo.findAll(),
       calendarRepo.findPlayDatesOfSeason(season),
       peopleRepo.findMembersOfSeasons([season, previousSeason]),
@@ -276,11 +274,11 @@ export async function handleSeasonAnnouncement(replyToken: string, isAdmin: bool
     // people 已經包含指定季所有成員，不用再查一次。
     const personById = new Map(people.map((p) => [p.pageId, p]));
     const seasonPeople = season.members.flatMap((id) => personById.get(id) ?? []);
-    const paymentText = paymentPageText(paymentPage);
+    const paymentText = paymentResultText(paymentResult);
     const newsText = renderNews(newsBlocks, season, seasonPeople, playDates, paymentText).text;
     // 空的話含 {NEW_SEASON_NEWS} 的那段會整段消失，管理員不一定發現少了要貼記事本的那則
     if (!newsText.trim()) {
-      await replyMessage(replyToken, [{ type: 'text', text: `${NEWS_TEMPLATE_PAGE_NAME} 公告內容為空` }]);
+      await replyMessage(replyToken, [{ type: 'text', text: `${NEWS_TEMPLATE_KEY} 公告內容為空` }]);
       return;
     }
 
@@ -308,7 +306,7 @@ export async function handleSeasonAnnouncement(replyToken: string, isAdmin: bool
       // 夾在其他文字裡時用純文字；整段只有它時畫成付款列（buildCardItems）
       PAYMENT_V2: paymentText,
     };
-    const payment = paymentItem(paymentPage);
+    const payment = paymentItem(paymentResult);
     const fill = (t: string) => applyPlaceholders(t, placeholders);
 
     const messages: messagingApi.Message[] = [];
@@ -346,7 +344,7 @@ export async function handleSeasonAnnouncement(replyToken: string, isAdmin: bool
       await replyMessage(replyToken, [
         {
           type: 'text',
-          text: `季公告會產生 ${messages.length} 則訊息，超過 LINE 單次回覆上限（${LINE_REPLY_MESSAGE_LIMIT} 則）。請檢查 NEW_SEASON 模板的 ${BLOCK_DIVIDER} 分隔線數量，或 ${NEWS_TEMPLATE_PAGE_NAME} 是否超過 5000 字（超過會拆成多則）`,
+          text: `季公告會產生 ${messages.length} 則訊息，超過 LINE 單次回覆上限（${LINE_REPLY_MESSAGE_LIMIT} 則）。請檢查 NEW_SEASON 模板的 ${BLOCK_DIVIDER} 分隔線數量，或 ${NEWS_TEMPLATE_KEY} 是否超過 5000 字（超過會拆成多則）`,
         },
       ]);
       return;

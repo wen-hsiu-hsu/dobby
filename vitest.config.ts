@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    globalSetup: ['src/test-utils/global-setup.ts'],
     setupFiles: ['src/test-utils/setup.ts'],
     coverage: {
       provider: 'v8',

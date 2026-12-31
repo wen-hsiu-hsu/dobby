@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handleSeasonAnnouncement } from '../season-announcement.js';
-import * as announcementRepo from '../../services/notion/announcement-repository.js';
+import * as announcementRepo from '../../services/db/announcement-repository.js';
+import * as paymentMethodRepo from '../../services/db/payment-method-repository.js';
+import { parseMarkdown } from '../../services/markdown.js';
 import * as seasonRepo from '../../services/notion/season-repository.js';
 import * as peopleRepo from '../../services/notion/people-repository.js';
 import * as calendarRepo from '../../services/notion/calendar-repository.js';
@@ -9,7 +11,8 @@ import { replyMessage } from '../../services/line/reply-service.js';
 import { replyText } from '../../test-utils/reply-text.js';
 import type { SeasonRecord } from '../../types/notion-models.js';
 
-vi.mock('../../services/notion/announcement-repository.js');
+vi.mock('../../services/db/announcement-repository.js');
+vi.mock('../../services/db/payment-method-repository.js');
 vi.mock('../../services/notion/season-repository.js');
 vi.mock('../../services/notion/people-repository.js');
 vi.mock('../../services/notion/calendar-repository.js');
@@ -18,16 +21,19 @@ vi.mock('../../services/line/reply-service.js');
 
 const DIVIDER = '————————';
 
+// 公告內文的 markdown 片段，格式同匯入腳本寫出來的
 function paragraphBlock(text: string) {
-  return { type: 'paragraph', paragraph: { rich_text: [{ plain_text: text }] } };
+  return text;
 }
 
 function headingBlock(text: string) {
-  return { type: 'heading_2', heading_2: { rich_text: [{ plain_text: text }] } };
+  return `## ${text}`;
 }
 
-function tableRow(...cells: string[]) {
-  return { type: 'table_row', table_row: { cells: cells.map((c) => (c ? [{ plain_text: c }] : [])) } };
+function tableBlock(...rows: string[][]) {
+  const line = (cells: string[]) => `| ${cells.join(' | ')} |`;
+  const [header, ...data] = rows;
+  return [line(header!), line(header!.map(() => '---')), ...data.map(line)].join('\n');
 }
 
 function makeSeason(overrides: Partial<SeasonRecord>): SeasonRecord {
@@ -66,15 +72,7 @@ const PREVIOUS_SEASON = makeSeason({
   balance: 2173,
 });
 
-function tableBlock(...rows: string[][]) {
-  return {
-    type: 'table',
-    table: { table_width: rows[0]!.length, has_column_header: true },
-    children: rows.map((cells) => tableRow(...cells)),
-  };
-}
-
-// 結構照 2026-10-01 Notion 的 NEW_SEASON 模板：第一段只有 {NEW_SEASON_NEWS}；後兩段開頭一行當卡片標題，
+// 結構照 2026-10-01 的 NEW_SEASON 模板：第一段只有 {NEW_SEASON_NEWS}；後兩段開頭一行當卡片標題，
 // 內容放在表格裡（欄名決定版面：column → 數據格、highlight_title → 螢光大數字）
 const seasonTemplateBlocks = [
   paragraphBlock('{NEW_SEASON_NEWS}'),
@@ -114,35 +112,31 @@ const newsTemplateBlocks = [
   paragraphBlock('{LIST_ALL_DATES}'),
 ];
 
-const paymentBlocks = [
-  {
-    type: 'table',
-    table: { table_width: 3, has_column_header: true },
-    children: [tableRow('名稱', '帳號', '備註'), tableRow('永豐銀行 （807）', '20201800934932', '請備註名字'), tableRow('現金', '', '')],
-  },
+const paymentMethods = [
+  { name: '永豐銀行 （807）', account: '20201800934932', note: '請備註名字' },
+  { name: '現金', account: '', note: '' },
 ];
 
-const PAGES: Record<string, string> = {
-  NEW_SEASON: 'ann-template',
-  NEWS_TEMPLATE: 'ann-news',
-  PAYMENT_V2: 'ann-payment',
-};
-
-function mockTemplateBlocks(blocks: unknown[]) {
-  vi.mocked(announcementRepo.getBlocks).mockImplementation(async (pageId: string) => {
-    if (pageId === 'ann-payment') return paymentBlocks as any;
-    if (pageId === 'ann-news') return newsTemplateBlocks as any;
-    return blocks as any;
+/** `announcements` 表的內容；沒列的 key 當作沒有這筆。 */
+function mockAnnouncements(bodies: Partial<Record<announcementRepo.AnnouncementKey, string[]>>) {
+  vi.mocked(announcementRepo.findByKey).mockImplementation(async (key) => {
+    const blocks = bodies[key];
+    if (!blocks) return null;
+    // 跟匯入腳本一樣，相鄰的兩個表格中間空一行
+    const lines = blocks.flatMap((block, i) => (block.startsWith('|') && blocks[i - 1]?.startsWith('|') ? ['', block] : [block]));
+    return parseMarkdown(lines.join('\n'));
   });
+}
+
+function mockTemplateBlocks(blocks: string[]) {
+  mockAnnouncements({ NEW_SEASON: blocks, NEWS_TEMPLATE: newsTemplateBlocks });
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
 
-  vi.mocked(announcementRepo.findByName).mockImplementation(async (name: string) =>
-    PAGES[name] ? { pageId: PAGES[name]!, name } : null,
-  );
   mockTemplateBlocks(seasonTemplateBlocks);
+  vi.mocked(paymentMethodRepo.findAll).mockResolvedValue(paymentMethods);
 
   vi.mocked(seasonRepo.findByName).mockImplementation(async (name: string) => {
     if (name === '2026-Q2') return CURRENT_SEASON;
@@ -211,18 +205,18 @@ describe('handleSeasonAnnouncement', () => {
     expect(calendarRepo.findPlayDatesOfSeason).toHaveBeenCalledWith(CURRENT_SEASON);
   });
 
-  it('rejects non-admins without touching Notion', async () => {
+  it('rejects non-admins without reading anything', async () => {
     await handleSeasonAnnouncement('token', false, '2026Q2');
 
     expect(replyMessage).toHaveBeenCalledWith('token', [{ type: 'text', text: '此指令僅限管理員使用' }]);
-    expect(announcementRepo.findByName).not.toHaveBeenCalled();
+    expect(announcementRepo.findByKey).not.toHaveBeenCalled();
   });
 
   it('asks for a season when none is given', async () => {
     await handleSeasonAnnouncement('token', true, undefined);
 
     expect(replyMessage).toHaveBeenCalledWith('token', [{ type: 'text', text: '請指定季度，例如 @Dobby season 2026Q4' }]);
-    expect(announcementRepo.findByName).not.toHaveBeenCalled();
+    expect(announcementRepo.findByKey).not.toHaveBeenCalled();
   });
 
   it('rejects a malformed season code', async () => {
@@ -230,7 +224,7 @@ describe('handleSeasonAnnouncement', () => {
 
     const [first] = await replyMessages();
     expect(first.text).toContain('無法辨識季度');
-    expect(announcementRepo.findByName).not.toHaveBeenCalled();
+    expect(announcementRepo.findByKey).not.toHaveBeenCalled();
   });
 
   it('accepts season codes without a hyphen and with a lowercase q', async () => {
@@ -240,17 +234,15 @@ describe('handleSeasonAnnouncement', () => {
   });
 
   it('replies with an error when the NEW_SEASON template is missing', async () => {
-    vi.mocked(announcementRepo.findByName).mockResolvedValue(null);
+    mockAnnouncements({ NEWS_TEMPLATE: newsTemplateBlocks });
 
     await handleSeasonAnnouncement('token', true, '2026Q2');
 
     expect(replyMessage).toHaveBeenCalledWith('token', [{ type: 'text', text: '找不到 NEW_SEASON 公告模板' }]);
   });
 
-  it('replies with an error when the NEWS_TEMPLATE page is missing', async () => {
-    vi.mocked(announcementRepo.findByName).mockImplementation(async (name: string) =>
-      name === 'NEW_SEASON' ? { pageId: 'ann-template', name } : null,
-    );
+  it('replies with an error when NEWS_TEMPLATE is missing', async () => {
+    mockAnnouncements({ NEW_SEASON: seasonTemplateBlocks });
 
     await handleSeasonAnnouncement('token', true, '2026Q2');
 
@@ -290,7 +282,7 @@ describe('handleSeasonAnnouncement', () => {
         text: '季租承租紀錄還沒填：\n• 2026-Q2 的「每人實際收費」\n• 2026-Q1 的「季打退費」\n• 2026-Q1 的「結餘」',
       },
     ]);
-    expect(announcementRepo.getBlocks).not.toHaveBeenCalled();
+    expect(announcementRepo.findByKey).not.toHaveBeenCalledWith('NEWS_TEMPLATE');
   });
 
   it('reads the refund and balance from the previous season, and the fee from the target season', async () => {
@@ -401,7 +393,7 @@ describe('handleSeasonAnnouncement', () => {
     expect(highlightLines[3].contents[1].contents).toEqual([]);
   });
 
-  it('draws a paragraph that is only {PAYMENT_V2} as the payment card rows, reading PAYMENT_V2 once for both the text and the card', async () => {
+  it('draws a paragraph that is only {PAYMENT_V2} as the payment card rows, reading the payment data once for both the text and the card', async () => {
     await handleSeasonAnnouncement('token', true, '2026Q2');
 
     const [notebook, , fees] = await replyMessages();
@@ -417,16 +409,11 @@ describe('handleSeasonAnnouncement', () => {
 
     // {NEW_SEASON_NEWS} 的付款段落用同一份資料
     expect(notebook.text).toContain('付款方式\n永豐銀行 （807） 20201800934932 (請備註名字)\n現金');
-    expect(vi.mocked(announcementRepo.getBlocks).mock.calls.filter(([id]) => id === 'ann-payment')).toHaveLength(1);
-    expect(vi.mocked(announcementRepo.findByName).mock.calls.filter(([name]) => name === 'PAYMENT_V2')).toHaveLength(1);
+    expect(paymentMethodRepo.findAll).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back to a notice under 付款方式 when PAYMENT_V2 cannot be read, without failing the card', async () => {
-    vi.mocked(announcementRepo.getBlocks).mockImplementation(async (pageId: string) => {
-      if (pageId === 'ann-payment') throw new Error('Notion 429');
-      if (pageId === 'ann-news') return newsTemplateBlocks as any;
-      return seasonTemplateBlocks as any;
-    });
+  it('falls back to a notice under 付款方式 when the payment data cannot be read, without failing the card', async () => {
+    vi.mocked(paymentMethodRepo.findAll).mockRejectedValue(new Error('connection refused'));
 
     await handleSeasonAnnouncement('token', true, '2026Q2');
 
@@ -436,18 +423,24 @@ describe('handleSeasonAnnouncement', () => {
     expect(notebook.text).toContain('付款方式\n（付款資訊讀取失敗，請用 @Dobby 付款查詢）');
   });
 
-  it('shows PAYMENT_V2 as plain rows under 付款方式 when its table cannot be parsed', async () => {
-    vi.mocked(announcementRepo.getBlocks).mockImplementation(async (pageId: string) => {
-      // 表格沒開標題列：parsePaymentTable 讀不到，退回 tablesToText
-      if (pageId === 'ann-payment') return [{ ...paymentBlocks[0], table: { table_width: 3, has_column_header: false } }] as any;
-      if (pageId === 'ann-news') return newsTemplateBlocks as any;
-      return seasonTemplateBlocks as any;
-    });
+  it('shows the payment note as plain text under 付款方式 when there is no payment method', async () => {
+    mockAnnouncements({ NEW_SEASON: seasonTemplateBlocks, NEWS_TEMPLATE: newsTemplateBlocks, PAYMENT_V2: ['只收現金'] });
+    vi.mocked(paymentMethodRepo.findAll).mockResolvedValue([]);
 
     await handleSeasonAnnouncement('token', true, '2026Q2');
 
     const [, , fees] = await replyMessages();
-    expect(cardSections(fees).at(-1)).toEqual(['付款方式', '名稱 帳號 備註\n永豐銀行 （807） 20201800934932 請備註名字\n現金']);
+    expect(cardSections(fees).at(-1)).toEqual(['付款方式', '只收現金']);
+  });
+
+  it('puts the payment note under the payment rows', async () => {
+    mockAnnouncements({ NEW_SEASON: seasonTemplateBlocks, NEWS_TEMPLATE: newsTemplateBlocks, PAYMENT_V2: ['轉帳後請私訊管理員'] });
+
+    await handleSeasonAnnouncement('token', true, '2026Q2');
+
+    const [, , fees] = await replyMessages();
+    expect(fees.contents.body.contents.at(-1).contents.at(-1)).toMatchObject({ type: 'text', text: '轉帳後請私訊管理員' });
+    expect(fees.altText.endsWith('現金\n轉帳後請私訊管理員')).toBe(true);
   });
 
   it('uses the season title when a block starts with {PAYMENT_V2}, and draws every {PAYMENT_V2} paragraph', async () => {
@@ -526,7 +519,7 @@ describe('handleSeasonAnnouncement', () => {
     expect(card.altText).toBe('2026 Q2 (4~6月)\n\n場地 2');
   });
 
-  it('uses the season title when a card block starts with a Notion heading, keeping that heading as a section', async () => {
+  it('uses the season title when a card block starts with a heading, keeping that heading as a section', async () => {
     mockTemplateBlocks([headingBlock('零打'), paragraphBlock('${GUEST_FEE}')]);
 
     await handleSeasonAnnouncement('token', true, '2026Q2');
@@ -548,12 +541,8 @@ describe('handleSeasonAnnouncement', () => {
   });
 
   it('does not substitute season variables a second time inside the NEW_SEASON_NEWS text', async () => {
-    vi.mocked(announcementRepo.getBlocks).mockImplementation(async (pageId: string) => {
-      if (pageId === 'ann-payment') return paymentBlocks as any;
-      // {GUEST_FEE} 不是 news 的變數，news 代入後原樣保留；season 也不能再把它代入
-      if (pageId === 'ann-news') return [paragraphBlock('{SEASON} {GUEST_FEE}')] as any;
-      return [paragraphBlock('{NEW_SEASON_NEWS}')] as any;
-    });
+    // {GUEST_FEE} 不是 news 的變數，news 代入後原樣保留；season 也不能再把它代入
+    mockAnnouncements({ NEW_SEASON: [paragraphBlock('{NEW_SEASON_NEWS}')], NEWS_TEMPLATE: [paragraphBlock('{SEASON} {GUEST_FEE}')] });
 
     await handleSeasonAnnouncement('token', true, '2026Q2');
 
@@ -561,11 +550,7 @@ describe('handleSeasonAnnouncement', () => {
   });
 
   it('replies with an error instead of dropping the notebook text when NEWS_TEMPLATE renders empty', async () => {
-    vi.mocked(announcementRepo.getBlocks).mockImplementation(async (pageId: string) => {
-      if (pageId === 'ann-payment') return paymentBlocks as any;
-      if (pageId === 'ann-news') return [paragraphBlock('')] as any;
-      return seasonTemplateBlocks as any;
-    });
+    mockAnnouncements({ NEW_SEASON: seasonTemplateBlocks, NEWS_TEMPLATE: [paragraphBlock('')] });
 
     await handleSeasonAnnouncement('token', true, '2026Q2');
 
@@ -575,11 +560,7 @@ describe('handleSeasonAnnouncement', () => {
   it('counts the split NEW_SEASON_NEWS messages toward the 5-message limit', async () => {
     // 5000 字以上的 NEWS_TEMPLATE 會拆成 4 則，加上兩張卡共 6 則
     const longLine = '字'.repeat(4000);
-    vi.mocked(announcementRepo.getBlocks).mockImplementation(async (pageId: string) => {
-      if (pageId === 'ann-payment') return paymentBlocks as any;
-      if (pageId === 'ann-news') return Array.from({ length: 4 }, () => paragraphBlock(longLine)) as any;
-      return seasonTemplateBlocks as any;
-    });
+    mockAnnouncements({ NEW_SEASON: seasonTemplateBlocks, NEWS_TEMPLATE: Array.from({ length: 4 }, () => paragraphBlock(longLine)) });
 
     await handleSeasonAnnouncement('token', true, '2026Q2');
 
@@ -623,8 +604,8 @@ describe('handleSeasonAnnouncement', () => {
     expect(messages[0].text).toContain('超過 LINE 單次回覆上限');
   });
 
-  it('does not split on Notion divider blocks — only a hand-typed 8-dash paragraph splits the template', async () => {
-    mockTemplateBlocks([paragraphBlock('{NEW_SEASON_NEWS}'), paragraphBlock('上段'), { type: 'divider', divider: {} }, paragraphBlock('下段')]);
+  it('does not split on `---` dividers — only a hand-typed 8-dash line splits the template', async () => {
+    mockTemplateBlocks([paragraphBlock('{NEW_SEASON_NEWS}'), paragraphBlock('上段'), '---', paragraphBlock('下段')]);
 
     await handleSeasonAnnouncement('token', true, '2026Q2');
 

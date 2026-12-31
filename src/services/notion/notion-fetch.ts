@@ -12,7 +12,6 @@ function getDbName(path: string): string | undefined {
     [env.NOTION_DB_CALENDAR]: 'calendar',
     [env.NOTION_DB_PEOPLE]: 'people',
     [env.NOTION_DB_SEASON]: 'season',
-    [env.NOTION_DB_ANNOUNCEMENT]: 'announcement',
   };
   for (const [id, name] of Object.entries(dbLabels)) {
     if (path.includes(id)) return name;

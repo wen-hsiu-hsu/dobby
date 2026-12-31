@@ -7,6 +7,7 @@
 | [overview.md](overview.md) | 專案用途、技術棧、部署方式、從 n8n 遷移的背景與回滾方式、系統常數 | 第一次接觸專案、確認部署方式、需要回滾到 n8n |
 | [architecture.md](architecture.md) | 系統架構圖、資料流、設計決策 | 改動跨模組的流程（webhook 處理、事件路由） |
 | [commands.md](commands.md) | 所有 @Dobby 指令的說明與範例 | 新增/修改指令行為 |
+| [announcements.md](announcements.md) | 公告和付款方式在 Postgres 的資料結構、公告內文的格式、placeholder | 改公告內容或解析、付款方式、歡迎訊息 |
 | [registration.md](registration.md) | 報名系統詳解：容量計算、guest 命名、Mutex（含逾時時回覆什麼）、進鎖順序（號碼牌閘門）、進鎖前的讀取快取、報名／請假的決策摘要 log | 改報名、請假、容量計算相關邏輯 |
 | [schedulers.md](schedulers.md) | 定時推播、顯示名稱更新、讀取快取重載、AI 群組近況與假日、AI 群組記憶整理排程說明 | 改排程任務、推播訊息格式 |
 | [development.md](development.md) | 本地開發設定、環境變數、測試方式 | 建置、部署、本機起遷移用的 `db`／`admin`、改資料庫 schema、加新指令的步驟、環境變數、本機 `.env` 該接哪個 LINE channel、寫或改 Flex 卡片（真機才看得出的渲染陷阱） |

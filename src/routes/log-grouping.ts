@@ -2,7 +2,7 @@ import type { LogEntry } from '../utils/log-reader.js';
 
 /**
  * 每個 DisplayRow 的 `seq` 是它代表的那一行 log 在 `groupPairedEntries()` 輸入
- * 陣列裡的位置（全域，不是 reqId bucket 內的位置）：Notion 呼叫取 request 那行、
+ * 陣列裡的位置（全域，不是 reqId bucket 內的位置）：資料呼叫取 request 那行、
  * LINE 收發取「準備送出」那行，跟 `representativeTime()` 取的是同一行。只拿來
  * 在時間相同時排序（見 `compareDisplayRows()`）——log 的 `time` 只到毫秒，同一
  * 毫秒常有好幾行（例如 `Message classified` 跟緊接著的 USERS query）。
@@ -11,8 +11,10 @@ import type { LogEntry } from '../utils/log-reader.js';
  * 維持 log 檔裡的寫入順序，所以時間相同時 seq 小的就是先寫的。不需要 log 檔
  * 帶額外欄位，舊 log 檔一樣適用。
  */
-export interface NotionCallRow {
-  kind: 'notion-call';
+export interface BackendCallRow {
+  kind: 'backend-call';
+  /** `db` 是 Postgres（`services/db/pool.ts`）：`method` 是空字串、`path` 是 SQL。 */
+  source: 'notion' | 'db';
   seq: number;
   request: LogEntry;
   requestPayload?: LogEntry;
@@ -44,7 +46,7 @@ export interface SingleRow {
   entry: LogEntry;
 }
 
-export type DisplayRow = SingleRow | NotionCallRow | LineSendRow;
+export type DisplayRow = SingleRow | BackendCallRow | LineSendRow;
 
 interface SeqEntry {
   entry: LogEntry;
@@ -61,8 +63,8 @@ const LINE_REPLY_FAILURE_PAYLOAD_MSG = 'Reply failed payload';
 const LINE_PUSH_FAILURE_PAYLOAD_MSG = 'Push message failed payload';
 
 /**
- * 同一次 Notion 呼叫的所有 log 行帶同一個 `callId`（`notion-fetch.ts` 的
- * `request()` 產生、429 重試沿用），優先用它配對。舊 log 檔沒有 callId，
+ * 同一次呼叫的所有 log 行帶同一個 `callId`（`notion-fetch.ts` 的 `request()`
+ * 產生、429 重試沿用；資料庫是 `pool.ts` 的 `query()`），優先用它配對。舊 log 檔沒有 callId，
  * 退回 method+path。兩種 key 加前綴分開，混在同一個檔案裡也不會撞。
  *
  * 只用 method+path 的問題：同一個 reqId 底下兩個同時在跑、打同一路徑的
@@ -70,7 +72,7 @@ const LINE_PUSH_FAILURE_PAYLOAD_MSG = 'Push message failed payload';
  * 查詢條件）會被當成同一次呼叫的重試，第二個的 payload 蓋掉第一個、多出
  * 一筆配不到的 response。
  */
-function notionKey(e: LogEntry): string {
+function callKey(e: LogEntry): string {
   const callId = e['callId'];
   if (typeof callId === 'string' && callId !== '') return `call:${callId}`;
   return `path:${String(e['method'])} ${String(e['path'])}`;
@@ -90,65 +92,72 @@ function notionKey(e: LogEntry): string {
 function processBucket(bucketEntries: SeqEntry[], output: DisplayRow[]): void {
   const sorted = [...bucketEntries].sort((a, b) => (a.entry.time ?? 0) - (b.entry.time ?? 0) || a.seq - b.seq);
 
-  const openNotionByKey = new Map<string, NotionCallRow>();
-  const lastResolvedNotionByKey = new Map<string, NotionCallRow>();
+  const openCallByKey = new Map<string, BackendCallRow>();
+  const lastResolvedCallByKey = new Map<string, BackendCallRow>();
   const openLineSendBySendId = new Map<string, LineSendRow>();
   const lastResolvedLineSendBySendId = new Map<string, LineSendRow>();
 
   for (const { entry: e, seq } of sorted) {
     const single = (): SingleRow => ({ kind: 'single', seq, entry: e });
     switch (e.msg) {
-      case 'Notion API request': {
-        const key = notionKey(e);
-        const existing = openNotionByKey.get(key);
+      case 'Notion API request':
+      case 'DB query': {
+        const key = callKey(e);
+        const existing = openCallByKey.get(key);
         if (existing) {
           existing.attempts += 1;
         } else {
-          const row: NotionCallRow = {
-            kind: 'notion-call',
+          const isDb = e.msg === 'DB query';
+          const row: BackendCallRow = {
+            kind: 'backend-call',
+            source: isDb ? 'db' : 'notion',
             seq,
             request: e,
             attempts: 1,
             purpose: typeof e['purpose'] === 'string' ? (e['purpose'] as string) : undefined,
-            method: String(e['method']),
-            path: String(e['path']),
+            method: isDb ? '' : String(e['method']),
+            path: String(isDb ? e['sql'] : e['path']),
             db: e['db'] ? String(e['db']) : undefined,
           };
-          openNotionByKey.set(key, row);
+          openCallByKey.set(key, row);
           output.push(row);
         }
         break;
       }
-      case 'Notion API request payload': {
-        const row = openNotionByKey.get(notionKey(e));
+      case 'Notion API request payload':
+      case 'DB query payload': {
+        const row = openCallByKey.get(callKey(e));
         if (row) row.requestPayload = e;
         else output.push(single());
         break;
       }
-      case 'Notion API response': {
-        const key = notionKey(e);
-        const row = openNotionByKey.get(key);
+      case 'Notion API response':
+      case 'DB query done': {
+        const key = callKey(e);
+        const row = openCallByKey.get(key);
         if (row) {
           row.response = e;
-          lastResolvedNotionByKey.set(key, row);
-          openNotionByKey.delete(key);
+          lastResolvedCallByKey.set(key, row);
+          openCallByKey.delete(key);
         } else {
           output.push(single());
         }
         break;
       }
-      case 'Notion API response payload': {
-        const row = lastResolvedNotionByKey.get(notionKey(e));
+      case 'Notion API response payload':
+      case 'DB query rows': {
+        const row = lastResolvedCallByKey.get(callKey(e));
         if (row && !row.responsePayload) row.responsePayload = e;
         else output.push(single());
         break;
       }
-      case 'Notion API error': {
-        const key = notionKey(e);
-        const row = openNotionByKey.get(key);
+      case 'Notion API error':
+      case 'DB query failed': {
+        const key = callKey(e);
+        const row = openCallByKey.get(key);
         if (row) {
           row.error = e;
-          openNotionByKey.delete(key);
+          openCallByKey.delete(key);
         } else {
           output.push(single());
         }
@@ -217,7 +226,7 @@ function processBucket(bucketEntries: SeqEntry[], output: DisplayRow[]): void {
   }
 }
 
-/** 依 `representativeTime()` 升冪，時間相同時依 log 檔原始順序（`seq`，見 `NotionCallRow` 上方說明）。 */
+/** 依 `representativeTime()` 升冪，時間相同時依 log 檔原始順序（`seq`，見 `BackendCallRow` 上方說明）。 */
 export function compareDisplayRows(a: DisplayRow, b: DisplayRow): number {
   return representativeTime(a) - representativeTime(b) || a.seq - b.seq;
 }
@@ -226,7 +235,7 @@ export function representativeTime(row: DisplayRow): number {
   switch (row.kind) {
     case 'single':
       return row.entry.time ?? 0;
-    case 'notion-call':
+    case 'backend-call':
       return row.request.time ?? 0;
     case 'line-reply':
     case 'line-push':
@@ -236,7 +245,7 @@ export function representativeTime(row: DisplayRow): number {
 
 /**
  * Merges log lines that describe one logical action but were emitted as
- * multiple entries (a Notion API call's request/payload/response/payload/
+ * multiple entries (a Notion API call's or database query's request/payload/response/payload/
  * error, or a LINE reply/push's "about to send" + "sent"/"failed" pair) into
  * single DisplayRows, so the /logs event timeline can render one item per
  * action instead of several disjoint lines.
@@ -290,8 +299,8 @@ export interface FlowGroup {
    * 有任何一次回覆時 end 一定存在。
    */
   end?: LineSendRow;
-  /** 這個 reqId 流程裡依序發生的 Notion API 呼叫。 */
-  steps: NotionCallRow[];
+  /** 這個 reqId 流程裡依序發生的 Notion API／資料庫呼叫。 */
+  steps: BackendCallRow[];
   /** 除了 start/startDetail/end/steps 以外的所有東西，依原順序（時間升冪）保留，包含 line-push（背景推播沒有終點的敘事位置，跟現有 renderFlowMisc 的處理方式一致）、最後一次以外的 line-reply（見上方 end 的說明）跟通用渲染器要處理的 single 行。 */
   misc: DisplayRow[];
 }
@@ -300,7 +309,7 @@ function flowRowReqId(row: DisplayRow): string {
   switch (row.kind) {
     case 'single':
       return typeof row.entry.reqId === 'string' ? row.entry.reqId : '';
-    case 'notion-call':
+    case 'backend-call':
       return typeof row.request.reqId === 'string' ? row.request.reqId : '';
     case 'line-reply':
     case 'line-push':
@@ -341,7 +350,7 @@ export function buildFlowGroups(displayRows: DisplayRow[]): FlowGroup[] {
       if (row.kind === 'single' && row.entry.msg === 'Processing event') { group.start = row.entry; continue; }
       if (row.kind === 'single' && row.entry.msg === 'Processing event detail') { group.startDetail = row.entry; continue; }
       if (row.kind === 'line-reply' && row === lastReply) { group.end = row; continue; }
-      if (row.kind === 'notion-call') { group.steps.push(row); continue; }
+      if (row.kind === 'backend-call') { group.steps.push(row); continue; }
       group.misc.push(row);
     }
     groups.push(group);

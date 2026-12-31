@@ -9,7 +9,7 @@ import {
   groupPairedEntries,
   buildFlowGroups,
   compareDisplayRows,
-  type NotionCallRow,
+  type BackendCallRow,
   type LineSendRow,
   type SingleRow,
   type FlowGroup,
@@ -85,7 +85,7 @@ const KIND_META: Record<EventKind, { label: string; bucket: EventBucket; css: st
  */
 const DEGRADATION_EXPLANATIONS: Record<string, string> = {
   'Could not get user profile': 'LINE profile API 呼叫失敗，這筆只能用 userId 顯示，看不到顯示名稱。',
-  'buildMemberJoinedWelcome error, using fallback': '從 Notion 讀取歡迎詞失敗，送出的是內建的備用文案，不是社團自訂內容。',
+  'buildMemberJoinedWelcome error, using fallback': '讀取歡迎詞失敗，送出的是內建的備用文案，不是社團自訂內容。',
   'User tracking failed (non-blocking)': '使用者記錄的建立或更新（訊息計數、群組清單）失敗。已知使用者不影響這次回覆，只是統計可能少算一筆；若這位使用者還沒有記錄、又剛好下了指令，指令會回「找不到您的帳號」，再打一次即可。',
   'People list already has this name, skipped auto-link': '人員清單已有同名頁面，為避免連錯人沒有自動建立或連結；需要管理員確認後手動設定這位使用者的 Registered name。',
   'Failed to create people record for new user (non-blocking)': '新使用者的人員清單頁面建立失敗（非 Notion API 錯誤），USERS 記錄照常建立，但沒有連結 Registered name，之後也不會自動重試。',
@@ -299,22 +299,35 @@ function messageLabel(message: unknown): string {
   return (typeof type === 'string' && MESSAGE_TYPE_LABELS[type]) || (typeof type === 'string' ? type : '');
 }
 
-function notionCallDetail(row: NotionCallRow): string {
-  const parts: string[] = [detailTextLine(`${row.method} ${row.path}`)];
+function callLabel(row: BackendCallRow): string {
+  return row.source === 'db' ? '資料庫呼叫' : 'Notion API 呼叫';
+}
+
+function callEndpoint(row: BackendCallRow): string {
+  return row.source === 'db' ? row.path : `${row.method} ${row.path}`;
+}
+
+/** 送出去的內容：Notion 是 request body，資料庫是 SQL 的參數（都只在 debug 記）。 */
+function callInput(row: BackendCallRow): unknown {
+  return row.requestPayload?.[row.source === 'db' ? 'params' : 'body'];
+}
+
+function callDetail(row: BackendCallRow): string {
+  const parts: string[] = [detailTextLine(callEndpoint(row))];
   const durationMs = row.response?.['durationMs'] ?? row.error?.['durationMs'];
   if (typeof durationMs === 'number') {
     parts.push(detailTextLine(`耗時: ${durationMs}ms`));
   }
-  const requestBody = row.requestPayload?.['body'];
-  if (row.requestPayload && requestBody !== undefined) {
-    parts.push(detailJsonSection('請求內容', requestBody));
+  const input = callInput(row);
+  if (input !== undefined) {
+    parts.push(detailJsonSection(row.source === 'db' ? '參數' : '請求內容', input));
   } else {
     parts.push(detailTextLine('開 LOG_LEVEL=debug 才能看到完整請求內容'));
   }
   if (row.error) {
     parts.push(detailJsonSection('錯誤', row.error));
   } else {
-    const responseResult = row.responsePayload?.['result'];
+    const responseResult = row.responsePayload?.[row.source === 'db' ? 'rows' : 'result'];
     if (row.responsePayload && responseResult !== undefined) {
       parts.push(detailJsonSection('回應內容', responseResult));
     } else if (row.response) {
@@ -377,7 +390,7 @@ function flattenEntries(group: FlowGroup): LogEntry[] {
   for (const m of group.misc) {
     if (m.kind === 'single') {
       out.push(m.entry);
-    } else if (m.kind === 'notion-call') {
+    } else if (m.kind === 'backend-call') {
       out.push(m.request);
       if (m.requestPayload) out.push(m.requestPayload);
       if (m.response) out.push(m.response);
@@ -519,7 +532,7 @@ function groupTitle(group: FlowGroup, kind: EventKind): string {
   );
   const titleEntry = scheduleSummary ?? singles[0];
   if (titleEntry) return String(titleEntry.entry.msg ?? '背景作業');
-  if (group.steps.length > 0) return 'Notion API 批次作業';
+  if (group.steps.length > 0) return group.steps.every((s) => s.source === 'db') ? '資料庫批次作業' : 'Notion API 批次作業';
   if (group.misc.some((r) => r.kind === 'line-push')) return 'LINE 推播作業';
   return kind === 'system' ? '系統事件' : group.reqId ? '背景作業' : '背景/未關聯事件';
 }
@@ -734,7 +747,8 @@ function groupDegradedText(group: FlowGroup): string {
 function groupFlag(group: FlowGroup): string | null {
   if (hasReplyFailure(group)) return 'LINE 回覆失敗';
   if (group.misc.some((m) => m.kind === 'line-push' && m.failure)) return 'LINE 推播失敗';
-  if (group.steps.some((s) => !!s.error)) return 'Notion API 失敗';
+  const failed = group.steps.find((s) => !!s.error);
+  if (failed) return failed.source === 'db' ? '資料庫呼叫失敗' : 'Notion API 失敗';
   const totalRetries = group.steps.reduce((sum, s) => sum + (s.attempts > 1 ? s.attempts - 1 : 0), 0);
   return totalRetries > 0 ? `重試 ${totalRetries} 次` : null;
 }
@@ -949,7 +963,7 @@ function startStepTimeline(group: FlowGroup): TimelineStep {
 
 const REQUEST_BODY_NOTE_MAX_LEN = 300;
 
-function notionStepTimeline(row: NotionCallRow): TimelineStep {
+function callStepTimeline(row: BackendCallRow): TimelineStep {
   const levelName = LEVEL_NAMES[row.error?.level ?? row.response?.level ?? row.request.level ?? 30] ?? 'info';
   const retrySuffix = row.attempts > 1 ? ` · 重試 ${row.attempts - 1} 次` : '';
   const durationMs = row.response?.['durationMs'] ?? row.error?.['durationMs'];
@@ -957,7 +971,7 @@ function notionStepTimeline(row: NotionCallRow): TimelineStep {
   let noteTone: 'warn' | 'error' | undefined;
   if (row.error) {
     const status = row.error['status'];
-    note = 'Notion API 呼叫失敗' + (typeof status === 'number' ? ` · HTTP ${status}` : '');
+    note = `${callLabel(row)}失敗` + (typeof status === 'number' ? ` · HTTP ${status}` : '');
     noteTone = 'error';
   } else if (!row.response) {
     note = '尚無回應記錄';
@@ -971,22 +985,23 @@ function notionStepTimeline(row: NotionCallRow): TimelineStep {
     // 含回應），因為回應通常只是把整個頁面物件連同無關的 rollup/relation
     // 全部回顯一次，才是原本那次事故裡佔掉幾百行的真正來源；要看回應內容
     // 還是得展開這一步或開瀏覽器版。
-    const requestBody = row.requestPayload?.['body'];
-    if (requestBody !== undefined) {
-      note = escapeHtml(`請求內容: ${truncate(JSON.stringify(requestBody), REQUEST_BODY_NOTE_MAX_LEN)}`);
+    const input = callInput(row);
+    if (input !== undefined && !(Array.isArray(input) && input.length === 0)) {
+      const label = row.source === 'db' ? '參數' : '請求內容';
+      note = escapeHtml(`${label}: ${truncate(JSON.stringify(input), REQUEST_BODY_NOTE_MAX_LEN)}`);
     }
   }
   return {
     levelName,
     color: LEVEL_COLORS[levelName] ?? '#94a3b8',
     endpointLabel: '',
-    title: (row.purpose ? escapeHtml(row.purpose) : 'Notion API 呼叫') + retrySuffix,
-    path: escapeHtml(`${row.method} ${row.path}`),
+    title: (row.purpose ? escapeHtml(row.purpose) : callLabel(row)) + retrySuffix,
+    path: escapeHtml(callEndpoint(row)),
     duration: typeof durationMs === 'number' ? formatDuration(durationMs) : '',
     note,
     noteTitle: '',
     noteTone,
-    detailText: notionCallDetail(row),
+    detailText: callDetail(row),
     body: '',
     bodyLabel: '',
   };
@@ -1079,8 +1094,8 @@ function buildTimeline(group: FlowGroup): TimelineStep[] {
   if (group.start) steps.push(startStepTimeline(group));
   for (const row of orderedRows) {
     switch (row.kind) {
-      case 'notion-call':
-        steps.push(notionStepTimeline(row));
+      case 'backend-call':
+        steps.push(callStepTimeline(row));
         break;
       case 'line-reply':
       case 'line-push':

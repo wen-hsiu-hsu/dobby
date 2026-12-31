@@ -84,7 +84,7 @@ When everyone has paid, the card switches to a green "All paid".
 
 Each payment method gets its own row. Rows with an account number have a "Copy" button that puts the number on the clipboard, so nobody has to long-press and select digits.
 
-Payment methods live in a Notion table. To change an account or add a method, edit Notion — no code changes needed.
+Payment methods live in the database. To change an account or add a method, edit the data — no code changes needed (see [announcements and payment methods](docs/announcements.md), in Chinese).
 
 <br clear="right">
 
@@ -100,12 +100,13 @@ flowchart LR
     L -- webhook --> CF[Cloudflare Tunnel]
     CF --> A["Dobby<br/>Express + TypeScript<br/>(Docker on Raspberry Pi)"]
     A -- repository --> N[(Notion<br/>bookkeeping / sign-ups)]
+    A -- repository --> D[(Postgres<br/>announcements / payment methods)]
     A -- "reply (Flex cards)" --> L
     GH[GitHub push] -- auto deploy --> A
     P[GitHub Pages] -. card images .-> L
 ```
 
-- **Notion as the database**: it reuses the group's existing bookkeeping data. All reads and writes go through `src/services/notion/*-repository.ts`.
+- **Notion as the database**: it reuses the group's existing bookkeeping data. All reads and writes go through `src/services/notion/*-repository.ts`. Announcements and payment methods have already moved to Postgres (`src/services/db/`); the rest is being migrated.
 - **Self-hosted**: runs on a Raspberry Pi at home, exposed through Cloudflare Tunnel, so no router ports are opened. Every push to `main` deploys automatically.
 - **Card images** are hosted on GitHub Pages and published by GitHub Actions.
 
