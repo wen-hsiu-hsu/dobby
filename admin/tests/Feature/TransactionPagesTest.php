@@ -184,6 +184,23 @@ class TransactionPagesTest extends TestCase
         $page->fillForm(['member_id' => $member->id])->assertSee('這位還沒繳：2027-Q1')->assertDontSee('2026-Q4、2027-Q1');
     }
 
+    public function test_editing_a_season_fee_keeps_its_recorded_amount_when_the_season_changes(): void
+    {
+        $member = $this->member('球友甲');
+        $q4 = $this->season('2026-Q4', $member);
+        $q1 = $this->season('2027-Q1', $member);
+        DB::table('seasons')->whereIn('id', [$q4->id, $q1->id])->update(['price_per_person' => 2800]);
+        $fee = $this->transaction('季租繳費', ['amount' => 2500, 'member_id' => $member->id, 'season_id' => $q4->id]);
+
+        Livewire::test(EditTransaction::class, ['record' => $fee->id])
+            ->fillForm(['season_id' => $q1->id])
+            ->assertSchemaStateSet(['amount' => 2500])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertDatabaseHas('transactions', ['id' => $fee->id, 'season_id' => $q1->id, 'amount' => 2500]);
+    }
+
     public function test_changing_the_category_drops_the_season_link(): void
     {
         $member = $this->member('球友甲');

@@ -162,10 +162,13 @@ class TransactionResource extends Resource
         return $get('category') === Transaction::SEASON_FEE && filled($get('member_id')) && filled($get('season_id'));
     }
 
-    /** 季租繳費選好季度就帶入那一季的每人實際收費（那一季沒設就不動），之後仍可自己改。 */
-    private static function fillSeasonFee(Get $get, Set $set): void
+    /**
+     * 新增季租繳費時，選好季度就帶入那一季的每人實際收費（那一季沒設就不動），之後仍可自己改。
+     * 編輯時不帶：舊紀錄的實收常跟定價不同（正式資料 62 筆有 17 筆），換季度不能悄悄蓋掉。
+     */
+    private static function fillSeasonFee(Get $get, Set $set, string $operation): void
     {
-        if ($get('category') !== Transaction::SEASON_FEE) {
+        if ($operation !== 'create' || $get('category') !== Transaction::SEASON_FEE) {
             return;
         }
 
