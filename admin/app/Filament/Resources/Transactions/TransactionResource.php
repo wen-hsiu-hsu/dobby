@@ -51,7 +51,10 @@ class TransactionResource extends Resource
                     ->required()
                     ->live()
                     ->columnSpanFull(),
-                self::amountInput('income', '收入'),
+                // 季租繳費收入是 0 也會讓那個人離開未繳名單，所以至少要 1
+                self::amountInput('income', '收入')
+                    ->required(self::needsPayerAndSeason(...))
+                    ->minValue(fn (Get $get, ?Transaction $record): int => self::needsPayerAndSeason($get, $record) ? 1 : 0),
                 self::amountInput('expense', '支出'),
                 Select::make('member_id')
                     ->label('付款人')
@@ -135,6 +138,7 @@ class TransactionResource extends Resource
             ->label($label)
             ->placeholder('0')
             ->integer()
+            ->minValue(0)
             ->maxValue(99999999)
             ->dehydrateStateUsing(fn ($state): int => (int) $state);
     }

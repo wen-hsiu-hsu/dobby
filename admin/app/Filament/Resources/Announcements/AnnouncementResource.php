@@ -7,6 +7,7 @@ use App\Filament\Resources\Announcements\Pages\EditAnnouncement;
 use App\Filament\Resources\Announcements\Pages\ListAnnouncements;
 use App\Models\Announcement;
 use BackedEnum;
+use Closure;
 use Filament\Forms\Components\MarkdownEditor;
 use Filament\Forms\Components\Select;
 use Filament\Resources\Resource;
@@ -44,6 +45,12 @@ class AnnouncementResource extends Resource
                     // bot 只認少數幾種語法，其他照字面送到群組（docs/announcements.md）。不放清單按鈕：
                     // 編輯器插的是「* 」，bot 只認「- 」
                     ->toolbarButtons([['heading', 'table'], ['undo', 'redo']])
+                    // 標題按鈕多按幾次會變成 ####，bot 只認一到三個 #，其餘照字面送出
+                    ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                        if (preg_match('/^#{4,}/m', (string) $value)) {
+                            $fail('標題最多三個 #，四個以上 bot 會照字面送出。');
+                        }
+                    })
                     ->helperText('一行就是 LINE 訊息的一行，空行就是空行。只有「# 標題」「- 清單」「--- 分隔線」和表格有特別意思，其他照字面送出。表格只有「新一季公告」的卡片會畫出來。')
                     ->required(fn (Get $get, ?Announcement $record): bool => ! Announcement::mayBeEmpty($record?->key ?? $get('key')))
                     ->dehydrateStateUsing(fn (?string $state): string => $state ?? ''),

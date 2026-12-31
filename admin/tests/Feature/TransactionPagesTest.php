@@ -94,6 +94,31 @@ class TransactionPagesTest extends TestCase
         $this->assertDatabaseCount('transactions', 0);
     }
 
+    public function test_amounts_cannot_be_negative(): void
+    {
+        Livewire::test(CreateTransaction::class)
+            ->fillForm(['category' => '雜項', 'expense' => -500])
+            ->call('create')
+            ->assertHasFormErrors(['expense' => 'min']);
+
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public function test_a_season_fee_with_no_income_is_refused(): void
+    {
+        $season = $this->season('2027-Q1');
+        $member = $this->member('球友甲');
+
+        foreach ([null, 0] as $income) {
+            Livewire::test(CreateTransaction::class)
+                ->fillForm(['category' => '季租繳費', 'member_id' => $member->id, 'season_id' => $season->id, 'income' => $income])
+                ->call('create')
+                ->assertHasFormErrors(['income']);
+        }
+
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
     public function test_the_season_field_says_which_seasons_the_payer_still_owes(): void
     {
         $member = $this->member('球友甲');

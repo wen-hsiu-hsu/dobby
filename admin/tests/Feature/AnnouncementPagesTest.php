@@ -47,6 +47,18 @@ class AnnouncementPagesTest extends TestCase
         $this->assertSame($body, DB::table('announcements')->where('key', 'NEWS_TEMPLATE')->value('body_markdown'));
     }
 
+    public function test_a_heading_with_more_than_three_hashes_is_refused(): void
+    {
+        Announcement::create(['key' => 'NEWS_TEMPLATE', 'body_markdown' => '舊的']);
+
+        Livewire::test(EditAnnouncement::class, ['record' => 'NEWS_TEMPLATE'])
+            ->fillForm(['body_markdown' => "### 可以\n#### 太多了"])
+            ->call('save')
+            ->assertHasFormErrors(['body_markdown']);
+
+        $this->assertSame('舊的', DB::table('announcements')->where('key', 'NEWS_TEMPLATE')->value('body_markdown'));
+    }
+
     public function test_only_the_payment_note_may_be_emptied(): void
     {
         Announcement::create(['key' => 'NEWS_TEMPLATE', 'body_markdown' => '公告內文']);
