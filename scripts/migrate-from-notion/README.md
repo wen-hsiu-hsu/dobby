@@ -40,7 +40,7 @@ docker compose -f docker-compose.dev.yml -p dobby-dev run --rm admin php artisan
 
 ## guest-map
 
-零打字串照 `X`、`X (N)`、`X的朋友`、`X的朋友 (N)`、LINE userId 自動對到人；2026-09 以前手寫的 `X朋友`、`X朋友+N`、`X+N` 也認。對不到的由使用者逐筆決定，寫成 JSON：
+零打字串照 `X`、`X (N)`、`X的朋友`、`X的朋友 (N)`、LINE userId 自動對到人；2026-09 以前手寫的 `X朋友`、`X朋友+N`、`X+N` 也認。`X` 對不到名冊名時，再用名冊成員 LINE 帳號的暱稱對（Notion 存的是最新暱稱，寫下字串後改過暱稱的就對不到，要寫進 guest-map；value 用 LINE userId 最穩）。匯入後零打存的是成員 id，之後改名不影響。對不到的由使用者逐筆決定，寫成 JSON：
 
 ```json
 { "舊暱稱": "成員姓名", "某人的朋友 (2)": "LINE userId", "路人": null }
@@ -60,7 +60,7 @@ docker compose -f docker-compose.dev.yml -p dobby-dev run --rm admin php artisan
 | 季租 `場地數`、`零打費用`、`租借次數`、`定價` 空白 | 照 bot 的預設 2、170、0、450 |
 | 季租 `租借次數` 有小數（半次） | 照搬，欄位存到小數一位 |
 | 行事曆 `時間` 只有日期 | 20:00–22:00 |
-| 行事曆 `名稱` 不是那天的日期 | 接到 `note` 前面 |
+| 行事曆 `名稱` 不是那天的日期 | 接到 `note` 前面；預設名稱「🏸打球日」「⚠️ 季打暫停一日」不接 |
 | 類型「繳費」「報名」 | 不是活動。同一天有活動就併進它的 `note`，沒有就不匯入；有人在上面報名或請假的話當「打球」匯入 |
 | 收支明細整列空白 | 不匯入 |
 | `PAYMENT_V2` 表格外的文字 | 存成 `announcements` 的 `PAYMENT_V2` |
@@ -84,7 +84,7 @@ Notion 欄位改名或改型別時腳本直接報錯。
 4. 每個活動的零打顯示名：SQL 照 bot 的規則組字串，跟 Notion 原字串比。
 5. 每張表的每個欄位。`message_count` 例外：bot 一直在累加，Notion 比 Postgres 大只提醒。
 
-零打顯示名有兩種差異不算失敗：guest-map 指定的、用 LINE userId 對到的。過去的活動可能因為季租身分後來變了而多或少「的朋友」，使用者看過清單後可以加 `--allow-past-display-diff` 放行；今天以後的活動不放行。
+零打顯示名有三種差異不算失敗：guest-map 指定的、用 LINE userId 對到的、用 LINE 暱稱對到的。過去的活動可能因為季租身分後來變了而多或少「的朋友」，使用者看過清單後可以加 `--allow-past-display-diff` 放行；今天以後的活動不放行。
 
 欠費名單對不上時，先在 Notion 打開那個人看公式結果。Notion API 對超過 25 筆關聯的公式可能算不完整（未驗證）。
 

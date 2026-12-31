@@ -51,6 +51,12 @@ describe('零打字串', () => {
     expect(result.guests.map((g) => g.via)).toEqual(['auto', 'auto', 'auto']);
   });
 
+  it('名冊成員 LINE 帳號的暱稱也對得到（舊手寫字串用暱稱）', async () => {
+    const result = await withGuests(['乙暱稱朋友', '乙暱稱+2']);
+    expect(guestRows(result)).toEqual([['乙', 1], ['乙', 2]]);
+    expect(result.guests.map((g) => g.via)).toEqual(['lineName', 'lineName']);
+  });
+
   it('沒連名冊的帳號用暱稱對，U 開頭的值用 LINE userId 對', async () => {
     const result = await withGuests(['丙暱稱', `${lineId('b')} (2)`]);
     expect(guestRows(result)).toEqual([['丙暱稱', 1], ['乙', 2]]);
@@ -172,6 +178,17 @@ describe('行事曆', () => {
     });
     expect(categories(result, true)).toEqual(['同一天有多筆活動', '場地數超過 3']);
     expect(result.data.activities.at(-1)!.courts).toBeNull();
+  });
+
+  it('行事曆預設名稱「🏸打球日」「⚠️ 季打暫停一日」不搬進 note，其他名稱照接', async () => {
+    const { data } = await run({
+      calendar: [
+        day('d1', '2026-01-03', { name: '🏸打球日', note: '帶水' }),
+        day('d2', '2026-01-10', { name: '⚠️ 季打暫停一日', type: '打球暫停' }),
+        day('d3', '2026-01-17', { name: '尾牙場' }),
+      ],
+    });
+    expect(data.activities.map((a) => a.note)).toEqual(['帶水', null, '尾牙場']);
   });
 
   it('沒有日期的頁面列在提醒裡', async () => {

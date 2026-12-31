@@ -220,7 +220,8 @@ export async function reconcile(
       if (text === found[i]) return;
       const difference = `${date}：「${text}」顯示成「${found[i]}」`;
       const via = viaOf.get(`${date}\n${text}`);
-      if (via === 'map' || via === 'userId') info.push(`${difference}（${via === 'map' ? 'guest-map 指定' : 'LINE userId'}）`);
+      const reasons: Record<string, string> = { map: 'guest-map 指定', userId: 'LINE userId', lineName: 'LINE 暱稱' };
+      if (via && reasons[via]) info.push(`${difference}（${reasons[via]}）`);
       else if (options.allowPastDisplayDiff && date < options.today && nameAndSeq(text) === nameAndSeq(found[i]!)) {
         info.push(`${difference}（過去的活動，放行）`);
       }

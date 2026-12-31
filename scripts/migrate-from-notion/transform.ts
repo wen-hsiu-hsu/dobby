@@ -78,7 +78,8 @@ export interface Issue {
 export interface GuestEntry {
   date: string;
   text: string;
-  via: 'auto' | 'map' | 'userId' | 'skipped' | 'unmatched';
+  /** lineName：用名冊成員 LINE 帳號的暱稱對到（2026-09 以前的手寫字串用暱稱，不是名冊名）。 */
+  via: 'auto' | 'map' | 'userId' | 'lineName' | 'skipped' | 'unmatched';
 }
 
 export interface Transformed {
@@ -152,6 +153,9 @@ function activityTimes(time: NotionDate): { startTime: string; endTime: string }
   const endTime = end?.date === start.date && end.time && end.time > start.time ? end.time : twoHoursLater;
   return endTime > start.time ? { startTime: start.time, endTime } : usual;
 }
+
+/** 行事曆的預設名稱，活動類型已經表達，不搬進 note。 */
+const GENERIC_NAMES = ['🏸打球日', '⚠️ 季打暫停一日'];
 
 /** `名稱` 只是把活動日期再寫一次（`2026-01-03`、`1/3 (六)`…）時不用搬進 note。 */
 function repeatsDate(name: string, date: string): boolean {
@@ -311,8 +315,12 @@ export function transform(snapshot: Snapshot, guestMap: GuestMap, today: string)
   const rosterNames = new Map<string, number>();
   const accountNames = new Map<string, number[]>();
   const lineIds = new Map<string, number>();
+  const linkedAccountNames = new Map<string, number[]>();
   members.forEach((m, i) => {
     if (m.lineUserId) lineIds.set(m.lineUserId, i);
+    if (m.name && m.lineDisplayName) {
+      linkedAccountNames.set(m.lineDisplayName, [...(linkedAccountNames.get(m.lineDisplayName) ?? []), i]);
+    }
     if (m.name) rosterNames.set(m.name, i);
     else if (m.lineDisplayName) accountNames.set(m.lineDisplayName, [...(accountNames.get(m.lineDisplayName) ?? []), i]);
   });
@@ -342,6 +350,11 @@ export function transform(snapshot: Snapshot, guestMap: GuestMap, today: string)
     for (const candidate of [body, name]) {
       const member = byName(candidate);
       if (member !== undefined) return { via: 'auto', member, seq };
+    }
+    // 名冊成員 LINE 帳號的暱稱（Notion USERS 存的是最新暱稱；寫下字串後改過名的就對不到，要用 guest-map）
+    for (const candidate of [text, body, name]) {
+      const found = linkedAccountNames.get(candidate);
+      if (found?.length === 1) return { via: 'lineName', member: found[0], seq: candidate === text ? 1 : seq };
     }
     return { via: 'unmatched', seq };
   }
@@ -385,7 +398,7 @@ export function transform(snapshot: Snapshot, guestMap: GuestMap, today: string)
     for (const p of reminders) warn('繳費／報名列併入同一天活動的 note', `${date} ${p.type}「${p.name}」`);
 
     const notes = [main, ...reminders].flatMap((p) => {
-      const extraName = p.name && !repeatsDate(p.name, date) ? p.name : '';
+      const extraName = p.name && !repeatsDate(p.name, date) && !GENERIC_NAMES.includes(p.name.trim()) ? p.name : '';
       if (extraName) warn('非日期的名稱（接到 note 前面）', `${date}「${extraName}」`);
       return [extraName, p.note].filter(Boolean);
     });
