@@ -44,6 +44,8 @@ class SeasonResource extends Resource
                     ->regex('/^\d{4}-Q[1-4]$/')
                     ->validationMessages(['regex' => '格式是「年份-Q季」，例如 2027-Q1。'])
                     ->unique()
+                    ->disabled(fn (?Season $record): bool => $record?->isInUse() ?? false)
+                    ->helperText(fn (?Season $record): ?string => $record?->isInUse() ? '這一季已經有報名、收支或活動，不能改名。' : null)
                     ->columnSpanFull(),
                 TextInput::make('location')
                     ->label('地點')

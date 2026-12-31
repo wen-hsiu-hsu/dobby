@@ -79,6 +79,35 @@ class SeasonPagesTest extends TestCase
         }
     }
 
+    public function test_a_season_in_use_cannot_be_renamed(): void
+    {
+        $enrolled = $this->season('2027-Q1', $this->member('球友甲'));
+        $withActivity = $this->season('2027-Q2');
+        DB::table('activities')->insert(['date' => '2027-04-10', 'start_time' => '20:00', 'end_time' => '22:00', 'type' => '打球']);
+
+        foreach ([$enrolled, $withActivity] as $season) {
+            Livewire::test(EditSeason::class, ['record' => $season->id])
+                ->assertFormFieldDisabled('name')
+                ->fillForm(['name' => '2027-Q4'])
+                ->call('save');
+
+            $this->assertDatabaseHas('seasons', ['id' => $season->id, 'name' => $season->name]);
+        }
+    }
+
+    public function test_an_unused_season_can_be_renamed_to_fix_a_typo(): void
+    {
+        $season = $this->season('2027-Q3');
+
+        Livewire::test(EditSeason::class, ['record' => $season->id])
+            ->assertFormFieldEnabled('name')
+            ->fillForm(['name' => '2027-Q4'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertDatabaseHas('seasons', ['id' => $season->id, 'name' => '2027-Q4']);
+    }
+
     public function test_balance_and_refund_can_be_negative(): void
     {
         $season = $this->season('2027-Q1');

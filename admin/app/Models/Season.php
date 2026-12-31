@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -29,6 +30,23 @@ class Season extends Model
     {
         // rental_count 是 numeric(4,1)（有 12.5、12.6），浮點尾數收掉
         return round($this->default_courts * (float) $this->rental_count * $this->court_hourly_price * 2, 1);
+    }
+
+    /**
+     * 名稱是用活動日找季度的鑰匙（nameForDate）。有報名、收支，或這一季已經有活動時改名，
+     * 那些資料就對不回這一季（例如有請假的人變得能移除報名），所以只有還沒用到的季度能改名。
+     */
+    public function isInUse(): bool
+    {
+        [$year, $quarter] = sscanf($this->getOriginal('name'), '%d-Q%d');
+        $start = CarbonImmutable::create($year, ($quarter - 1) * 3 + 1, 1);
+
+        return $this->seasonMembers()->exists()
+            || Transaction::query()->where('season_id', $this->id)->exists()
+            || Activity::query()
+                ->where('season_id', $this->id)
+                ->orWhere(fn ($query) => $query->where('date', '>=', $start)->where('date', '<', $start->addMonths(3)))
+                ->exists();
     }
 
     public function members(): BelongsToMany
