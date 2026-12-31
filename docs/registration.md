@@ -116,8 +116,6 @@ Registration Parser
 
 從 log 看鎖競爭：同一個 reqId 裡，`鎖定活動並修改名單` 這個目的的 `FOR UPDATE` 那句的 `durationMs` 就是等鎖時間，加上 `Entry gate passed` 的 `gateWaitMs`。
 
-同一天還有操作沒做完時，`next` 會另附「還有 N 筆正在處理」的提醒（[commands.md](commands.md)「查看本週打球資訊」）。
-
 ### 進鎖順序（號碼牌閘門）
 
 資料庫的列鎖只管互斥，不管訊息順序：進鎖前要查成員、對象、季資料，還要拿資料庫連線，每則花的時間長短不一，單靠列鎖會變成「誰先送出 `FOR UPDATE` 誰先寫」。為了做到先送先報，`+N`／`-N`／`假`／`銷假` 在 `message-handler.ts` 查成員之前，就依收到的順序拿號碼（`src/services/entry-gate.ts`，key 同樣是活動日期，四種指令共用一條序列）。查詢照常並行，`writeActivity` 要開 transaction 時才等前面的號碼都**拿到列鎖**或提早結束。前一號卡住時，從拿號碼起最多等 5 秒，超過就不照順序進鎖，記 warn `Entry gate wait capped; entering out of order`。正常進鎖記 info `Entry gate passed`（key 不是純日期時降為 debug 且不記 key，避免 key 帶身分時寫進 info 層，ADR 0005），欄位：

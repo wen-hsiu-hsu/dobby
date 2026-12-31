@@ -11,13 +11,6 @@ const TIMEOUT_REPLY = '系統忙碌，這次操作沒有處理，請再傳一次
 
 const WRITE_BUDGET_MS = 10_000;
 
-const pending = new Map<string, number>();
-
-/** 這一天還沒寫完的報名／請假筆數（含在閘門排隊的），給 `next` 提醒用。 */
-export function pendingWrites(date: string): number {
-  return pending.get(date) ?? 0;
-}
-
 /**
  * `activityRepo.changeByDate` 加上排隊和失敗回覆。回 null 表示什麼都沒寫入，而且已經
  * 回覆過使用者。回傳時 transaction 已經 commit、鎖已經放開。
@@ -31,7 +24,6 @@ export async function writeActivity<D extends { change?: activityRepo.ActivityCh
   // 期限在排隊前就定下來，閘門裡的等待才算在 10 秒內（ADR 0028）。
   const deadline = Date.now() + WRITE_BUDGET_MS;
   let written;
-  pending.set(date, pendingWrites(date) + 1);
   try {
     written = await enterInOrder((onLocked) => activityRepo.changeByDate({ date, memberId, deadline, onLocked }, decide));
   } catch (err: unknown) {
@@ -43,8 +35,6 @@ export async function writeActivity<D extends { change?: activityRepo.ActivityCh
       await replyMessage(replyToken, [{ type: 'text', text: '系統錯誤，請稍後再試' }]);
     }
     return null;
-  } finally {
-    pending.set(date, pendingWrites(date) - 1);
   }
 
   if (!written) {
