@@ -78,3 +78,5 @@
     - 推測一（沒驗證）：整套平行跑時負載高，每個測試都用 supertest 起新的 express app（第 92-124 行 `getLogsHtml`／`getEventDetailHtml`／`getLogsText`），偶爾超過 5 秒。
     - 推測二（沒驗證）：連鎖失敗。這支檔案沒有 `beforeEach`／`afterEach` 重設 mock，很多測試用 `vi.mocked(readRecentLogs).mockResolvedValueOnce(...)` 疊加假資料（第 100-107 行註解有疊加規則）。一個測試逾時，沒被消耗的 Once mock 會留給後面的測試，後面拿到錯的資料而失敗。
     - 如果要處理：先在更早的 commit 跑整套確認是否原本就有；再看失敗是「逾時」還是「斷言失敗」以分辨兩個推測。陷阱：不要只把 `testTimeout` 調大，推測二成立的話殘留 Once mock 仍會造成連鎖失敗。加 `beforeEach` 重設 mock 時注意檔案開頭 `vi.mock('../../utils/log-reader.js', ...)` 有一組預設假資料（第 13-87 行），很多測試依賴它，`vi.resetAllMocks()` 會清掉，要改用只清 Once 佇列的做法，或在 `beforeEach` 重設預設值。
+
+- [ ] **`logs.ai-summon.test` 和 `webhook.test` 跑整套測試時各偶發失敗過一次** —— `src/routes/__tests__/logs.ai-summon.test.ts:34`、`src/__tests__/webhook.test.ts:47`，兩支都用 supertest 起臨時伺服器，原因沒查，可能是本機埠衝突（推測）。
