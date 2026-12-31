@@ -146,6 +146,13 @@ describe.skipIf(!adminUrl)('匯入 → 對帳（真的 Postgres）', () => {
       ['打球暫停', '20:00:00', '過年停打\n繳費截止'],
       ['打球', '19:00:00', null],
     ]);
+    expect(await rows('SELECT category, amount FROM transactions ORDER BY id')).toEqual([
+      ['季租繳費', 2000],
+      ['季租繳費', 2100],
+      ['季租繳費', 2100],
+      ['場地費', -10800],
+      ['場地費', -10800],
+    ]);
     // 後台登入帳號不能被清掉
     expect(await rows('SELECT count(*)::int FROM users')).toEqual([[1]]);
   });
@@ -188,7 +195,7 @@ describe.skipIf(!adminUrl)('匯入 → 對帳（真的 Postgres）', () => {
     ['刪掉一位報名人', 'DELETE FROM season_members WHERE id = 1', '不符 每季的報名人'],
     ['刪掉一筆請假', 'DELETE FROM leaves WHERE id = 1', '不符 每個活動的請假人'],
     ['刪掉一筆繳費', "DELETE FROM transactions WHERE member_id = 1 AND category = '季租繳費'", '不符 欠費名單'],
-    ['改掉一個金額', 'UPDATE transactions SET expense = 1 WHERE id = (SELECT max(id) FROM transactions)', '不符 每張表的欄位內容和順序'],
+    ['改掉一個金額', 'UPDATE transactions SET amount = 1 WHERE id = (SELECT max(id) FROM transactions)', '不符 每張表的欄位內容和順序'],
     ['改掉公告內容', "UPDATE announcements SET body_markdown = 'x' WHERE key = 'INTRODUCE'", '不符 每張表的欄位內容和順序'],
     ['發言次數變多', 'UPDATE members SET message_count = 99 WHERE id = 1', '不符 發言次數'],
   ])('%s → 對帳失敗', async (_name, corrupt, expected) => {

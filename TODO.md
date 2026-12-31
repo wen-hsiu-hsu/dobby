@@ -13,6 +13,7 @@
 > **Flex 卡共通檢查**（下面每個 Flex 項目都要看，各項只列額外重點）：iOS、Android、電腦版各看一次；標題照片與徽章／按鈕圖示正常顯示；按鈕送出的指令文字正確、bot 有照該指令回覆；推播通知和 `/logs` 顯示的是 altText 純文字（不是卡片 JSON 或空白）。所用圖示 2026-10-05 已確認 `https://wen-hsiu-hsu.github.io/dobby/flex/` 全部回 200。
 
 - [ ] 後台（`migration/hetzner`）的零打、請假名單跟 `@Dobby` 回覆一致：要等 bot 改讀 Postgres（計畫的 P5／P6）才能對照，現在 bot 還是讀 Notion。真手機操作已在 2026-12-31 測過
+- [ ] 後台（`migration/hetzner`）的未繳名單跟 `@Dobby owe` 一致：要等 bot 改讀 Postgres（計畫的 P5）。P5 的欠費查詢要拿 `db/fixtures/owe-cases.sql` 跑，名字跟 `owe-cases.expected.json` 一樣
 - [ ] 全形 `＋`/`－` 符號 —— 程式碼已支援（`normalizeFullWidth()`），實際傳一次 `@Dobby ＋1` 驗證即可，不用改 code
 - [ ] 第一次正式 `display-name-update`（2026-09-28 週一 04:00）—— 到 `/logs` 排程分頁確認有跑完、更新筆數合理。USERS `groups` 殘留測試群組 ID 造成的 404 是預期的（見 `docs/overview.md`「從 n8n 遷移」）；2026-09-29 已清掉無關群組 ID，之後應少很多
 - [ ] AI 群組近況與假日（[`docs/ai.md`](docs/ai.md#群組近況與假日)）部署後（需 `AI_ENABLED=true`），到 `/logs` 排程分頁確認：`AI group status refresh complete` 的名額、請假人數跟 `@Dobby next` 的卡片一致；`AI holiday refresh complete` 有出現（Pi 連得到假日 API）；群組近況連續幾張折疊成「AI 群組近況重讀 × N」。再到群組問一次「Dobby 這週還有名額嗎」看回答
@@ -73,3 +74,5 @@
     - 推測一（沒驗證）：整套平行跑時負載高，每個測試都用 supertest 起新的 express app（第 92-124 行 `getLogsHtml`／`getEventDetailHtml`／`getLogsText`），偶爾超過 5 秒。
     - 推測二（沒驗證）：連鎖失敗。這支檔案沒有 `beforeEach`／`afterEach` 重設 mock，很多測試用 `vi.mocked(readRecentLogs).mockResolvedValueOnce(...)` 疊加假資料（第 100-107 行註解有疊加規則）。一個測試逾時，沒被消耗的 Once mock 會留給後面的測試，後面拿到錯的資料而失敗。
     - 如果要處理：先在更早的 commit 跑整套確認是否原本就有；再看失敗是「逾時」還是「斷言失敗」以分辨兩個推測。陷阱：不要只把 `testTimeout` 調大，推測二成立的話殘留 Once mock 仍會造成連鎖失敗。加 `beforeEach` 重設 mock 時注意檔案開頭 `vi.mock('../../utils/log-reader.js', ...)` 有一組預設假資料（第 13-87 行），很多測試依賴它，`vi.resetAllMocks()` 會清掉，要改用只清 Once 佇列的做法，或在 `beforeEach` 重設預設值。
+
+- [ ] **`logs.ai-summon.test` 和 `webhook.test` 跑整套測試時各偶發失敗過一次** —— `src/routes/__tests__/logs.ai-summon.test.ts:34`、`src/__tests__/webhook.test.ts:47`，兩支都用 supertest 起臨時伺服器，原因沒查，可能是本機埠衝突（推測）。

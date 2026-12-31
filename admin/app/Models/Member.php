@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -14,6 +15,11 @@ class Member extends Model
     public function displayName(): string
     {
         return $this->name ?? $this->line_display_name ?? '（未命名）';
+    }
+
+    public function seasonMembers(): HasMany
+    {
+        return $this->hasMany(SeasonMember::class);
     }
 
     /** 下拉選單用：沒有名冊名的標出來，才分得出「名冊上的人」和「只有 LINE 帳號的人」。 */

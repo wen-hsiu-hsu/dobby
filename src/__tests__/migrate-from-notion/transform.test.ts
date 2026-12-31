@@ -252,8 +252,22 @@ describe('收支明細', () => {
     const result = await run({
       transactions: [transaction('t1', {}), transaction('t2', { date: '2026-01-03', category: '場地費', expense: 900 })],
     });
-    expect(result.data.transactions).toEqual([expect.objectContaining({ income: 0, expense: 900, season: null })]);
+    expect(result.data.transactions).toEqual([expect.objectContaining({ amount: -900, season: null })]);
     expect(categories(result, false)).toContain('收支明細整列空白，不匯入');
+  });
+
+  it('收入記正數、支出記負數；兩欄都有值記差額並列出', async () => {
+    const result = await run({
+      transactions: [
+        transaction('t1', { date: '2026-01-03', category: '零打', income: 190 }),
+        transaction('t2', { date: '2026-01-04', category: '雜項', income: 500, expense: 120 }),
+        transaction('t3', { date: '2026-01-05', category: '雜項', income: 0, expense: 80 }),
+      ],
+    });
+    expect(result.data.transactions.map((t) => t.amount)).toEqual([190, 380, -80]);
+    expect(result.issues.filter((i) => i.category === '收支明細收入、支出都有值（金額記兩者的差）')).toEqual([
+      { blocking: false, category: '收支明細收入、支出都有值（金額記兩者的差）', detail: '2026-01-04 雜項 收入 500 支出 120 ' },
+    ]);
   });
 });
 

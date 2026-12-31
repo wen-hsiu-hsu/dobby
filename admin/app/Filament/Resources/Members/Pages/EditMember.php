@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Members\Pages;
 
+use App\Filament\Concerns\HaltsOnStaleRecord;
 use App\Filament\Resources\Members\MemberResource;
 use App\Models\Member;
 use Filament\Actions\Action;
@@ -11,56 +12,24 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Support\Facades\DB;
 
 class EditMember extends EditRecord
 {
+    use HaltsOnStaleRecord;
+
     protected static string $resource = MemberResource::class;
 
     protected static ?string $title = '編輯成員';
 
-    /** 保存前在 transaction 裡鎖住這一列再比對，擋住同時發生的合併。 */
-    protected ?bool $hasDatabaseTransactions = true;
-
-    /** 開頁時表單會寫回的欄位值：保存前跟資料庫比，擋住用舊畫面蓋掉別處的改動（例如合併）。 */
-    public array $loadedValues = [];
-
-    private const GUARDED = ['name', 'is_admin', 'line_user_id', 'line_display_name'];
-
-    public function mount(int|string $record): void
+    // 不比整列：bot 每則訊息都會改 message_count
+    protected function guardedColumns(): array
     {
-        parent::mount($record);
-        $this->loadedValues = $this->currentValues();
+        return ['name', 'is_admin', 'line_user_id', 'line_display_name'];
     }
 
-    /** @return array<string, mixed> 列不存在（已被併掉）時是空陣列 */
-    private function currentValues(bool $lock = false): array
+    protected function staleTitle(): string
     {
-        $row = DB::table('members')->where('id', $this->record->getKey())
-            ->when($lock, fn ($query) => $query->lockForUpdate())
-            ->first(self::GUARDED);
-
-        return $row === null ? [] : (array) $row;
-    }
-
-    protected function beforeSave(): void
-    {
-        $current = $this->currentValues(lock: true);
-        if ($current !== [] && $current === $this->loadedValues) {
-            return;
-        }
-
-        Notification::make()->danger()
-            ->title('這位成員剛被改過')
-            ->body('可能是合併或在別的畫面改過。重新整理這一頁，再改一次。')
-            ->persistent()
-            ->send();
-        $this->halt();
-    }
-
-    protected function afterSave(): void
-    {
-        $this->loadedValues = $this->currentValues();
+        return '這位成員剛被改過';
     }
 
     protected function getHeaderActions(): array

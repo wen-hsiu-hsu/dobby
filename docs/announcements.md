@@ -1,6 +1,6 @@
 # 公告與付款方式
 
-公告內文和付款方式存在 Postgres（`migration/hetzner` 分支起；正式環境切換前仍讀 Notion）。資料由 Notion 匯入腳本寫入。
+公告內文和付款方式存在 Postgres（`migration/hetzner` 分支起；正式環境切換前仍讀 Notion）。資料先由 Notion 匯入腳本寫入，之後管理員在[後台](development.md#後台的操作行為)改，改完下一次下指令就是新內容。
 
 ## 資料在哪
 

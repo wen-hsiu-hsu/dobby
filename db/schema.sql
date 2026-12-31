@@ -306,12 +306,11 @@ CREATE TABLE public.transactions (
     id bigint NOT NULL,
     occurred_on date NOT NULL,
     category text NOT NULL,
-    income integer DEFAULT 0 NOT NULL,
-    expense integer DEFAULT 0 NOT NULL,
     member_id bigint,
     payer_text text,
     season_id bigint,
     note text,
+    amount integer DEFAULT 0 NOT NULL,
     CONSTRAINT transactions_category_check CHECK ((category = ANY (ARRAY['雜項'::text, '贊助'::text, '零打'::text, '季租繳費'::text, '設備/耗材'::text, '場地費'::text, '退款'::text]))),
     CONSTRAINT transactions_season_id_check CHECK (((season_id IS NULL) OR (category = ANY (ARRAY['季租繳費'::text, '場地費'::text]))))
 );

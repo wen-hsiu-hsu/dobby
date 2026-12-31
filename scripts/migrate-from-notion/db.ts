@@ -96,8 +96,7 @@ export async function writeDataset(client: pg.Client, data: Dataset): Promise<vo
       await insert('transactions', {
         occurred_on: t.occurredOn,
         category: t.category,
-        income: t.income,
-        expense: t.expense,
+        amount: t.amount,
         member_id: member(t.member),
         payer_text: t.payerText,
         season_id: season(t.season),
@@ -178,13 +177,12 @@ export async function readDataset(client: pg.Client): Promise<Dataset> {
     })),
     transactions: (
       await select(
-        'SELECT occurred_on::text AS occurred_on, category, income, expense, member_id, payer_text, season_id, note FROM transactions ORDER BY id',
+        'SELECT occurred_on::text AS occurred_on, category, amount, member_id, payer_text, season_id, note FROM transactions ORDER BY id',
       )
     ).map((t) => ({
       occurredOn: t.occurred_on,
       category: t.category,
-      income: t.income,
-      expense: t.expense,
+      amount: t.amount,
       member: member(t.member_id),
       payerText: t.payer_text,
       season: season(t.season_id),
