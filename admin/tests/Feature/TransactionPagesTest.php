@@ -160,6 +160,20 @@ class TransactionPagesTest extends TestCase
         $this->assertDatabaseHas('transactions', ['id' => $imported->id, 'note' => '補一句', 'member_id' => null]);
     }
 
+    public function test_filling_in_an_imported_season_fee_with_no_income_is_refused(): void
+    {
+        $member = $this->member('球友甲');
+        $season = $this->season('2027-Q1', $member);
+        $imported = $this->transaction('季租繳費', ['payer_text' => '匯入的舊資料']);
+
+        Livewire::test(EditTransaction::class, ['record' => $imported->id])
+            ->fillForm(['member_id' => $member->id, 'season_id' => $season->id])
+            ->call('save')
+            ->assertHasFormErrors(['income']);
+
+        $this->assertDatabaseHas('transactions', ['id' => $imported->id, 'member_id' => null]);
+    }
+
     public function test_saving_an_entry_opened_before_a_merge_is_refused(): void
     {
         $source = $this->member('阿甲');

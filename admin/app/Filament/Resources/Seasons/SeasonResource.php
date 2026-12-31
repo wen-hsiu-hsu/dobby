@@ -41,8 +41,8 @@ class SeasonResource extends Resource
                     ->required()
                     ->trim()
                     // bot 和活動用活動日算出這個格式的名稱來找季度
-                    ->regex('/^\d{4}-Q[1-4]$/')
-                    ->validationMessages(['regex' => '格式是「年份-Q季」，例如 2027-Q1。'])
+                    ->regex('/^20\d{2}-Q[1-4]$/')
+                    ->validationMessages(['regex' => '格式是「20xx 年-Q季」，例如 2027-Q1。'])
                     ->unique()
                     ->disabled(fn (?Season $record): bool => $record?->isInUse() ?? false)
                     ->helperText(fn (?Season $record): ?string => $record?->isInUse() ? '這一季已經有報名、收支或活動，不能改名。' : null)

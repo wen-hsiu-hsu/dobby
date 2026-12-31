@@ -51,10 +51,11 @@ class TransactionResource extends Resource
                     ->required()
                     ->live()
                     ->columnSpanFull(),
-                // 季租繳費收入是 0 也會讓那個人離開未繳名單，所以至少要 1
+                // 有付款人和季度的季租繳費會讓那個人離開未繳名單，收入是 0 也一樣，所以至少要 1。
+                // 補齊匯入舊資料的付款人或季度時也適用
                 self::amountInput('income', '收入')
-                    ->required(self::needsPayerAndSeason(...))
-                    ->minValue(fn (Get $get, ?Transaction $record): int => self::needsPayerAndSeason($get, $record) ? 1 : 0),
+                    ->required(self::countsAsPaid(...))
+                    ->minValue(fn (Get $get): int => self::countsAsPaid($get) ? 1 : 0),
                 self::amountInput('expense', '支出'),
                 Select::make('member_id')
                     ->label('付款人')
@@ -153,6 +154,11 @@ class TransactionResource extends Resource
             && ($record->member_id === null || $record->season_id === null);
 
         return $get('category') === Transaction::SEASON_FEE && ! $importedIncomplete;
+    }
+
+    private static function countsAsPaid(Get $get): bool
+    {
+        return $get('category') === Transaction::SEASON_FEE && filled($get('member_id')) && filled($get('season_id'));
     }
 
     private static function unpaidHint(?string $category, int|string|null $memberId): ?string

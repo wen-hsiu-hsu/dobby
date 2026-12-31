@@ -74,7 +74,7 @@ class SeasonPagesTest extends TestCase
         $this->season('2027-Q1');
         $page = Livewire::test(CreateSeason::class);
 
-        foreach (['2027Q2', '2027-Q5', '下一季', '2027-Q1'] as $name) {
+        foreach (['2027Q2', '2027-Q5', '0000-Q1', '下一季', '2027-Q1'] as $name) {
             $page->fillForm(['name' => $name])->call('create')->assertHasFormErrors(['name']);
         }
     }
