@@ -67,14 +67,14 @@
 1. **失敗**：Notion API 呼叫失敗、資料庫查詢失敗（`services/db/pool.ts` 記的 `DB query failed`），或 LINE 回覆/推播失敗（一個事件回覆兩次時，任何一次失敗都算，不只看最後一次）——不論那筆失敗 log 實際記錄的 level 是 warn 還是 error，一律算失敗。Notion 這邊認的是 `notion-fetch.ts` 記的 `Notion API error`：HTTP 錯誤、錯誤回應不是 JSON（例如 proxy 回 HTML 的 502/503，`err` 記截斷後的原文）、網路錯誤（DNS 失敗、連線中斷、逾時）、成功回應的 body 讀不出來，都會記這一行。網路錯誤沒有 HTTP status，時間軸那一步只顯示「Notion API 呼叫失敗」，不帶 HTTP 碼。
 2. **失敗**：事件底下有 error/fatal 等級的 log 行，**但先逐行濾掉規則 4 表格裡的降級訊息**，再看剩下的行。例如指令處理中途丟出、沒被 handler 自己接住的例外，`handlers/event-router.ts` 會記一行 `Error handling event`，而且因為沒有回覆，要排在規則 3 前面，不然會跟「指令打錯字」一樣只顯示「警告」。濾掉降級訊息是因為 `buildMemberJoinedWelcome error, using fallback` 是 error 等級、但屬於降級（見規則 4）；濾的單位是「行」而不是「事件」——同時有 `User tracking failed (non-blocking)` 跟 `Error handling event` 的事件，後者仍然讓事件判成失敗。
 3. **警告**：看起來像指令（見上方「事件種類」），但整個流程從頭到尾沒有送出任何 LINE 回覆——通常代表打了 bot 不認得的指令（`commandType: 'unknown'`，例如 `@Dobby hello`，`command-router.ts` 直接忽略、不回覆），使用者完全沒收到反應。這種「安靜的失敗」跟真正的錯誤分開標示，方便定期檢查指令說明是不是不夠清楚。這個規則只套用在指令類事件，不套用在對話（一般聊天本來就不回覆，不該被標成警告），也不套用在 AI 召喚和插話（冷卻或模型選擇沉默是刻意的；呼叫 AI 失敗另有 warn）。
-4. **完成（有降級）**：流程仍然正常送出了回覆，但過程中出現已知的、不影響最終結果的降級訊息——目前認得六種：
+4. **完成（有降級）**：流程仍然正常送出了回覆，但過程中出現已知的、不影響最終結果的降級訊息——目前認得五種：
 
    | 訊息 | 什麼情況 |
    |------|----------|
    | `Could not get user profile` | LINE profile API 呼叫失敗，只能用 userId 顯示，看不到顯示名稱 |
    | `buildMemberJoinedWelcome error, using fallback` | 讀取歡迎詞失敗，送出的是內建備用文案 |
-   | `User tracking failed (non-blocking)` | 成員記錄的建立或更新失敗。已知成員不影響這次回覆；還沒有記錄的人若下的是指令，報名會回「找不到您的帳號」、請假會回「找不到您的資料」（該指令有等追蹤完成，見 [members.md](members.md#什麼時候建立)） |
-   | `Failed to record joined member (non-blocking)` | 新成員的記錄寫入失敗，歡迎訊息照常送出 |
+   | `User tracking failed (non-blocking)` | 成員記錄的建立或更新失敗。已知成員不影響這次回覆；還沒有記錄的人若下的是指令，報名會回「找不到您的帳號」、請假會回「找不到您的資料」（該指令有等追蹤完成，見 [members.md](members.md#什麼時候建立)）。寫入失敗一定先記 `DB query failed`，事件依規則 1 判成失敗，看不到黃色說明 |
+   | `Failed to record joined member (non-blocking)` | 新成員的記錄寫入失敗，歡迎訊息照常送出。同上，事件依規則 1 判成失敗 |
    | `Roster name already taken, left empty` | 新帳號的 LINE 顯示名稱已經是別的成員的名冊名，名冊名留空。同一個人的話，到後台把新帳號「合併」到原本那筆（[members.md](members.md#管理員把-line-帳號連到名冊上的人)） |
 
    出現這些訊息時，詳情頁標題下方會有一塊黃色的降級原因說明。這個判定故意跟 log level 分開處理——`buildMemberJoinedWelcome error, using fallback` 是 `logger.error`，但歡迎訊息其實正常送出了，全部算「失敗」會蓋掉「其實有正常運作，只是走了備援路徑」這個更重要的訊息。

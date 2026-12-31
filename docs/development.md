@@ -230,4 +230,4 @@ docker run -p 3000:3000 --env-file .env dobby
 Notion API 限制約 3 req/s。設計 Notion 查詢時注意：
 - 避免不必要的查詢
 - 需要快速回應的路徑使用 cache
-- 排程任務（display-name-update）在 Notion 更新之間有 400ms delay
+- Notion 連續查詢之間有 400ms delay（`services/notion/reverse-relation-query.ts`）

@@ -47,7 +47,8 @@ export async function resolveTarget(
 async function toTarget(member: Member, resolvedVia: ResolvedTarget['resolvedVia']): Promise<ResolvedTarget> {
   const person = member.name ? await peopleRepo.findByName(member.name) : null;
   return {
-    personPageId: person?.pageId ?? '',
+    // 名字要完全一樣才算：Notion 的 title 比對分不分大小寫沒有確認過，`name` 的唯一鍵分大小寫
+    personPageId: person && person.name === member.name ? person.pageId : '',
     displayName: member.name ?? member.lineDisplayName ?? '',
     resolvedVia,
   };

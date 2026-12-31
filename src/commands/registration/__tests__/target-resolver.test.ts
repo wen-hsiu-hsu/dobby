@@ -63,6 +63,13 @@ describe('resolveTarget (someone else)', () => {
     expect(result).toEqual({ personPageId: '', displayName: 'Carol', resolvedVia: 'name' });
   });
 
+  it('does not take a People page whose name differs only in case', async () => {
+    await seedMembers({ lineUserId: 'u-lower', name: 'alice' });
+    vi.mocked(peopleRepo.findByName).mockResolvedValue({ pageId: 'person-1', name: 'Alice', hasPaid: true });
+
+    expect(await resolveTarget({ isSelf: true }, 'u-lower')).toEqual({ personPageId: '', displayName: 'alice', resolvedVia: 'self' });
+  });
+
   it('is null for a name that is not on the roster, even if a LINE account uses it as display name', async () => {
     expect(await resolveTarget({ isSelf: false, targetName: 'alice-line' }, 'u-alice')).toBeNull();
   });
