@@ -6,6 +6,7 @@
   "scripts": {
     "build": "tsup src/index.ts --format cjs --dts",
     "start": "node dist/index.cjs",
+    "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true",
     "dev": "tsx watch src/index.ts",
     "dev:docker": "docker compose -f docker-compose.dev.yml --env-file .env.ngrok up --build app ngrok",
     "test": "vitest",
