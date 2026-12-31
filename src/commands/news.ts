@@ -1,8 +1,7 @@
 import type { messagingApi } from '@line/bot-sdk';
 import * as announcementRepo from '../services/db/announcement-repository.js';
-import * as seasonRepo from '../services/notion/season-repository.js';
-import * as peopleRepo from '../services/notion/people-repository.js';
-import * as calendarRepo from '../services/notion/calendar-repository.js';
+import * as seasonRepo from '../services/db/season-repository.js';
+import * as activityRepo from '../services/db/activity-repository.js';
 import { blocksToText, blocksToSections } from '../services/markdown.js';
 import type { MarkdownBlock, TextSection } from '../services/markdown.js';
 import { replyMessage } from '../services/line/reply-service.js';
@@ -13,7 +12,7 @@ import {
   getSeasonMonthRange,
   groupDatesByMonth,
 } from '../utils/date-utils.js';
-import type { SeasonRecord, PersonRecord, CalendarEvent } from '../types/models.js';
+import type { Season } from '../types/models.js';
 import { logger } from '../utils/logger.js';
 import { truncateAltText } from './flex-card-parts.js';
 import { fitsBubbleSizeLimit } from './name-list-card.js';
@@ -35,13 +34,12 @@ function applyStaticPlaceholders(text: string): string {
 
 // Live data variables, e.g. {SEASON}, {TOTAL_PEOPLE} (season data) and {PAYMENT_V2} (payment methods).
 function buildSeasonPlaceholders(
-  season: SeasonRecord,
-  people: PersonRecord[],
-  playDates: CalendarEvent[],
+  season: Season,
+  playDates: string[],
   paymentText: string,
 ): Record<string, string> {
-  const listAllPeople = people.map((p) => p.name).join('、');
-  const listAllDates = groupDatesByMonth(playDates.map((e) => e.date));
+  const listAllPeople = season.members.map((m) => m.name).join('、');
+  const listAllDates = groupDatesByMonth(playDates);
 
   return {
     SEASON: season.name,
@@ -55,7 +53,7 @@ function buildSeasonPlaceholders(
     PRICE_PER_PERSON_FOR_ONCE: String(season.guestFee),
     // 季公告：刻意用當季預設場地數，不套用行事曆單週調整（resolveCourts），見 docs/commands.md
     COURT_COUNT: String(season.courts),
-    TOTAL_PRICE: String(season.totalPrice ?? 0),
+    TOTAL_PRICE: String(season.totalPrice),
     LIST_ALL_DATES: listAllDates,
     LOCATION: season.location,
     PAYMENT_V2: paymentText,
@@ -103,12 +101,11 @@ export interface NewsContent {
  */
 export function renderNews(
   blocks: MarkdownBlock[],
-  season: SeasonRecord,
-  people: PersonRecord[],
-  playDates: CalendarEvent[],
+  season: Season,
+  playDates: string[],
   paymentText: string,
 ): NewsContent {
-  const placeholders = buildSeasonPlaceholders(season, people, playDates, paymentText);
+  const placeholders = buildSeasonPlaceholders(season, playDates, paymentText);
   const fill = (t: string) => applySeasonPlaceholders(applyStaticPlaceholders(t), placeholders);
   return {
     // 改 Flex 前的純文字內容
@@ -168,14 +165,13 @@ export async function handleNews(replyToken: string): Promise<void> {
       return;
     }
 
-    const [people, playDates, payment] = await Promise.all([
-      peopleRepo.findMembersOfSeasons([season]),
-      calendarRepo.findPlayDatesOfSeason(season),
+    const [playDates, payment] = await Promise.all([
+      activityRepo.findPlayDates(season.id),
       tryLoadPayment(),
     ]);
 
     // text 當 altText（通知、/logs 看到的），卡片太大時也改送這段
-    const { text, sections } = renderNews(blocks, season, people, playDates, paymentResultText(payment));
+    const { text, sections } = renderNews(blocks, season, playDates, paymentResultText(payment));
     // 只有空白段落、分隔線，或變數全部代入成空字串時，text 不一定是空的，但卡片上一段都畫不出來
     if (!text.trim() || !sections.some((s) => s.heading.trim() || s.body.trim())) {
       await replyMessage(replyToken, [{ type: 'text', text: '公告內容為空' }]);

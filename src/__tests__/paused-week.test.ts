@@ -1,11 +1,20 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { createTestBot, replyText } from '../test-utils/index.js';
-import { ALICE, BOB, seedAnnouncements, seedMembers, useTestDatabase } from '../test-utils/database.js';
+import {
+  ALICE,
+  BOB,
+  seedActivity,
+  seedAnnouncements,
+  seedEventSeason,
+  seedMembers,
+  seedSeason,
+  useTestDatabase,
+} from '../test-utils/database.js';
 import { query } from '../services/db/pool.js';
 import { lineClient } from '../config/line.js';
 import { env } from '../config/env.js';
 import { sendWeeklyPush } from '../schedulers/weekly-push.js';
-import seasonFixture from '../test-utils/fixtures/season.json' with { type: 'json' };
+import { formatDate, getNextSaturday } from '../utils/date-utils.js';
 import calendarFixture from '../test-utils/fixtures/calendar.json' with { type: 'json' };
 
 vi.mock('../services/notion/notion-fetch.js');
@@ -13,9 +22,11 @@ vi.mock('../config/line.js');
 vi.mock('../services/mutex.js');
 
 useTestDatabase();
-beforeEach(() => seedMembers(ALICE, BOB));
+beforeEach(async () => {
+  await seedMembers(ALICE, BOB);
+});
 
-// 行事曆 類型=打球暫停 的那週，所有讀行事曆的地方都當成不打球。
+// 類型=打球暫停 的那週，讀活動的地方都當成不打球。報名／請假讀 Notion 行事曆，其他讀 activities。
 
 type Page = (typeof calendarFixture.results)[number];
 
@@ -42,7 +53,14 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+/** 下週六暫停：`activities` 那一列，給讀 Postgres 的週報和 `next` 用。 */
+const seedPausedNextSaturday = () => seedActivity({ date: formatDate(getNextSaturday()), paused: true });
+
 describe('暫停週的請假／銷假', () => {
+  beforeEach(async () => {
+    await seedEventSeason();
+  });
+
   it.each([
     ['@Dobby 假', {}],
     ['@Dobby 銷假', { absentees: ['person-1'] }],
@@ -65,6 +83,10 @@ describe('暫停週的請假／銷假', () => {
 });
 
 describe('暫停週的報名（維持現狀）', () => {
+  beforeEach(async () => {
+    await seedEventSeason();
+  });
+
   it('+1 照舊拒絕，不寫 Notion', async () => {
     const bot = createTestBot(pausedWeek);
     const messages = await bot.run('@Dobby +1', { userId: 'user-alice' });
@@ -84,11 +106,16 @@ describe('暫停週的報名（維持現狀）', () => {
 });
 
 describe('週日推播', () => {
+  beforeEach(async () => {
+    await seedEventSeason();
+    await seedPausedNextSaturday();
+  });
+
   it('下週六暫停 → 只推一句「下週停打」', async () => {
     const original = env.DOBBY_GROUP_IDS;
     env.DOBBY_GROUP_IDS = ['group-1'];
     try {
-      const bot = createTestBot(pausedWeek);
+      const bot = createTestBot();
       await sendWeeklyPush();
 
       expect(vi.mocked(lineClient.pushMessage)).toHaveBeenCalledTimes(1);
@@ -103,7 +130,7 @@ describe('週日推播', () => {
   });
 
   it('@Dobby next 維持暫停卡', async () => {
-    const bot = createTestBot(pausedWeek);
+    const bot = createTestBot();
     const messages = await bot.run('@Dobby next', { userId: 'user-alice' });
 
     expect(messages[0]!.type).toBe('flex');
@@ -112,53 +139,48 @@ describe('週日推播', () => {
   });
 });
 
-// 公告用的日期列表：季租紀錄 打球日 含暫停那週，列表要跳過它
-const seasonWithPlayDates = {
-  ...seasonFixture.results[0]!,
-  properties: {
-    ...seasonFixture.results[0]!.properties,
-    打球日: { type: 'relation', relation: [{ id: 'cal-1' }, { id: 'cal-2' }, { id: 'cal-3' }], has_more: false },
-    每人實際收費: { type: 'number', number: 1800 },
-    季打退費: { type: 'number', number: 100 },
-    結餘: { type: 'number', number: 0 },
-  },
-};
-const playDatesCalendar = {
-  results: [
-    calendarPage('cal-1', '2027-01-30T20:00:00.000+08:00'),
-    calendarPage('cal-2', '2027-02-06T20:00:00.000+08:00', { paused: true }),
-    calendarPage('cal-3', '2027-02-13T20:00:00.000+08:00'),
-  ],
-};
 describe('公告的日期列表', () => {
+  beforeEach(async () => {
+    // 2027-01-05（二）→ 本季 2027-Q1
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-05T04:00:00Z'));
+    await seedSeason({ name: '2026-Q4', members: ['Alice'], refundPerPerson: 100, balance: 0 });
+    const seasonId = await seedSeason({
+      name: '2027-Q1',
+      members: ['Alice', 'Bob'],
+      actualFeePerPerson: 1800,
+      refundPerPerson: 100,
+      balance: 0,
+    });
+    await seedActivity({ date: '2027-01-30', seasonId });
+    await seedActivity({ date: '2027-02-06', seasonId, paused: true });
+    await seedActivity({ date: '2027-02-13', seasonId });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('@Dobby 公告 的 {LIST_ALL_DATES} 不列暫停的日期', async () => {
     await seedAnnouncements({ NEWS_TEMPLATE: '日期 {LIST_ALL_DATES}' });
-    const bot = createTestBot({
-      season: { results: [seasonWithPlayDates] },
-      calendar: playDatesCalendar,
-    } as any);
+    const bot = createTestBot();
     const messages = await bot.run('@Dobby 公告', { userId: 'user-alice' });
 
     const text = replyText(messages[0]!);
     expect(text).toContain('1/30');
     expect(text).toContain('2/13');
     expect(text).not.toContain('2/06');
-    expect(bot.notionPatchSpy).not.toHaveBeenCalled();
   });
 
   it('@Dobby season 的 {PLAY_DATES} 不列暫停的日期', async () => {
     await seedAnnouncements({ NEWS_TEMPLATE: '日期 {LIST_ALL_DATES}', NEW_SEASON: '{NEW_SEASON_NEWS}\n---\n日期 {PLAY_DATES}' });
     await makeAliceAdmin();
-    const bot = createTestBot({
-      season: { results: [seasonWithPlayDates] },
-      calendar: playDatesCalendar,
-    } as any);
+    const bot = createTestBot();
     const messages = await bot.run('@Dobby season 2027Q1', { userId: 'user-alice' });
 
     const all = messages.map((m) => JSON.stringify(m)).join('\n');
     expect(all).toContain('1/30');
     expect(all).toContain('2/13');
     expect(all).not.toContain('2/06');
-    expect(bot.notionPatchSpy).not.toHaveBeenCalled();
   });
 });

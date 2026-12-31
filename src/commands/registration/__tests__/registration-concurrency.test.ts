@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handleRegistration } from '../registration-handler.js';
 import * as calendarRepo from '../../../services/notion/calendar-repository.js';
-import * as seasonRepo from '../../../services/notion/season-repository.js';
+import * as seasonRepo from '../../../services/db/season-repository.js';
 import * as dateUtils from '../../../utils/date-utils.js';
 import { resolveTarget } from '../target-resolver.js';
 import { getCurrentSeasonName } from '../../../utils/date-utils.js';
@@ -16,7 +16,7 @@ import { getCurrentSeasonName } from '../../../utils/date-utils.js';
 // to serialize same-day writes and lets different-day writes run independently.
 // See TODO.md: "withMutex 鎖跟報名/請假的完整 command handler 流程沒有整合測試驗證併發情境".
 vi.mock('../../../services/notion/calendar-repository.js');
-vi.mock('../../../services/notion/season-repository.js');
+vi.mock('../../../services/db/season-repository.js');
 vi.mock('../../../services/notion/people-repository.js');
 vi.mock('../target-resolver.js');
 vi.mock('../../../services/line/reply-service.js');
@@ -40,11 +40,11 @@ function makeEvent(userId: string) {
   };
 }
 
-function baseSeason(overrides: Partial<Awaited<ReturnType<typeof seasonRepo.findByNameCached>>> = {}) {
+function baseSeason(overrides: Partial<Awaited<ReturnType<typeof seasonRepo.findByName>>> = {}) {
   return {
-    pageId: 'season-1',
+    id: 1,
     name: getCurrentSeasonName(),
-    members: ['person-1', 'person-2'],
+    members: [1, 2].map((memberId) => ({ memberId, name: `M${memberId}`, lineName: null })),
     courts: 5,
     guestFee: 200,
     location: '',
@@ -53,8 +53,7 @@ function baseSeason(overrides: Partial<Awaited<ReturnType<typeof seasonRepo.find
     actualFeePerPerson: null,
     refundPerPerson: null,
     balance: null,
-    totalPrice: null,
-    playDatePageIds: [],
+    totalPrice: 0,
     ...overrides,
   } as any;
 }
@@ -62,7 +61,7 @@ function baseSeason(overrides: Partial<Awaited<ReturnType<typeof seasonRepo.find
 /**
  * Flushes a fixed, generous number of microtask ticks. Everything standing between
  * calling handleRegistration and it reaching `withMutex` (resolveTarget,
- * seasonRepo.findByNameCached) is a mocked, already-resolved promise — a fixed small
+ * seasonRepo.findByName) is a mocked, already-resolved promise — a fixed small
  * number of hops determined by the current code path, not by real time — so this is
  * deterministic across runs, unlike a real `setTimeout`-based wait.
  */
@@ -76,10 +75,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(resolveTarget).mockImplementation(async (_target, actorUserId) =>
     actorUserId === 'user-alice'
-      ? { personPageId: 'person-1', displayName: 'Alice', resolvedVia: 'self' as const }
-      : { personPageId: 'person-2', displayName: 'Bob', resolvedVia: 'self' as const },
+      ? { memberId: 1, rosterName: 'Alice', displayName: 'Alice', resolvedVia: 'self' as const }
+      : { memberId: 2, rosterName: 'Bob', displayName: 'Bob', resolvedVia: 'self' as const },
   );
-  vi.mocked(seasonRepo.findByNameCached).mockResolvedValue(baseSeason());
+  vi.mocked(seasonRepo.findByName).mockResolvedValue(baseSeason());
 });
 
 describe('registration concurrency (real withMutex)', () => {
@@ -126,7 +125,7 @@ describe('registration concurrency (real withMutex)', () => {
 
     const callB = handleRegistration(makeEvent('user-bob'), 1, false);
 
-    // Give B's own chain (resolveTarget -> seasonRepo.findByNameCached -> withMutex(date))
+    // Give B's own chain (resolveTarget -> seasonRepo.findByName -> withMutex(date))
     // plenty of microtask ticks to run and reach withMutex.
     await flushMicrotasks();
 

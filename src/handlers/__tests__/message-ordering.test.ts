@@ -3,7 +3,8 @@ import type { MessageEvent } from '@line/bot-sdk';
 import { handleMessage } from '../message-handler.js';
 import { findByLineUserId } from '../../services/db/member-repository.js';
 import * as calendarRepo from '../../services/notion/calendar-repository.js';
-import * as seasonRepo from '../../services/notion/season-repository.js';
+import * as seasonRepo from '../../services/db/season-repository.js';
+import * as peopleRepo from '../../services/notion/people-repository.js';
 import { resolveTarget } from '../../commands/registration/target-resolver.js';
 import { getCurrentSeasonName } from '../../utils/date-utils.js';
 
@@ -14,7 +15,7 @@ import { getCurrentSeasonName } from '../../utils/date-utils.js';
 // registration-concurrency.test.ts.
 vi.mock('../../services/db/member-repository.js');
 vi.mock('../../services/notion/calendar-repository.js');
-vi.mock('../../services/notion/season-repository.js');
+vi.mock('../../services/db/season-repository.js');
 vi.mock('../../services/notion/people-repository.js');
 vi.mock('../../commands/registration/target-resolver.js');
 vi.mock('../../services/line/reply-service.js');
@@ -46,17 +47,17 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(resolveTarget).mockImplementation(async (_target, actorUserId) =>
     actorUserId === 'user-alice'
-      ? { personPageId: 'person-1', displayName: 'Alice', resolvedVia: 'self' as const }
-      : { personPageId: 'person-2', displayName: 'Bob', resolvedVia: 'self' as const },
+      ? { memberId: 1, rosterName: 'Alice', displayName: 'Alice', resolvedVia: 'self' as const }
+      : { memberId: 2, rosterName: 'Bob', displayName: 'Bob', resolvedVia: 'self' as const },
   );
-  vi.mocked(seasonRepo.findByNameCached).mockResolvedValue({
-    pageId: 'season-1',
+  vi.mocked(seasonRepo.findByName).mockResolvedValue({
     name: getCurrentSeasonName(),
-    members: ['person-1', 'person-2'],
+    members: [1, 2].map((memberId) => ({ memberId, name: `M${memberId}`, lineName: null })),
     courts: 5,
     guestFee: 200,
-    playDatePageIds: [],
   } as any);
+  vi.mocked(peopleRepo.findPageIdByName).mockResolvedValue('person-1');
+  vi.mocked(peopleRepo.findNamesByPageIds).mockResolvedValue([]);
 });
 
 describe('message ordering (real entry gate + real withMutex)', () => {

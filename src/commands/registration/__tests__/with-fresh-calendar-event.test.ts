@@ -36,7 +36,6 @@ const status: EventStatusParams = {
   totalSlots: 4,
   presentSeasonMembers: 8,
   guestFee: 200,
-  eventPageId: 'evt-1',
   absenteePageIds: ['person-1'],
 };
 const card = { type: 'flex', altText: 'alt', contents: { type: 'bubble' } } as const;

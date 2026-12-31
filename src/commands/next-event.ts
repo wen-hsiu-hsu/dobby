@@ -1,5 +1,5 @@
 import type { messagingApi } from '@line/bot-sdk';
-import { getEventOccupancy } from '../services/notion/event-occupancy.js';
+import { getEventOccupancy } from '../services/event-occupancy.js';
 import { pendingTaskCount } from '../services/mutex.js';
 import { buildWeeklyStatusReply } from './weekly-status-message.js';
 import { replyMessage } from '../services/line/reply-service.js';
@@ -27,7 +27,7 @@ export async function handleNextEvent(replyToken: string): Promise<void> {
       return;
     }
 
-    const reply = await buildWeeklyStatusReply(occupancy, dateStr);
+    const reply = buildWeeklyStatusReply(occupancy, dateStr);
     const pending = Math.max(pendingBefore, pendingTaskCount(dateStr));
     const messages: messagingApi.Message[] = [reply];
     if (pending > 0) {

@@ -1,7 +1,7 @@
 // What Dobby knows beyond the chat. Schedulers write it (schedulers/ai-context-refresh.ts), and a
-// summon only reads it, so answering never waits on Notion or the holiday API.
+// summon only reads it, so answering never waits on the database or the holiday API.
 import { formatDate, formatTaipeiDate } from '../../utils/date-utils.js';
-import type { EventOccupancy } from '../notion/event-occupancy.js';
+import type { EventOccupancy } from '../event-occupancy.js';
 import type { Holiday } from './holidays.js';
 
 /** Past this age the slot counts would mislead more than help. */

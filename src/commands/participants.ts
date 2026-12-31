@@ -1,5 +1,4 @@
-import * as seasonRepo from '../services/notion/season-repository.js';
-import * as peopleRepo from '../services/notion/people-repository.js';
+import * as seasonRepo from '../services/db/season-repository.js';
 import { replyMessage } from '../services/line/reply-service.js';
 import { logger } from '../utils/logger.js';
 import { formatSeasonTitle, getCurrentSeasonName, getSeasonMonthRange } from '../utils/date-utils.js';
@@ -15,7 +14,7 @@ export async function handleParticipants(replyToken: string): Promise<void> {
       await replyMessage(replyToken, [{ type: 'text', text: `找不到 ${seasonName} 季租資料` }]);
       return;
     }
-    const names = (await peopleRepo.findMembersOfSeasons([current])).map((p) => p.name);
+    const names = current.members.map((m) => m.name);
     // 改 Flex 前的純文字內容：當 altText（通知、/logs 看到的），卡片太大時也直接改送這段
     const text =
       names.length === 0

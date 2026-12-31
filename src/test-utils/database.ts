@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach } from 'vitest';
 import { env } from '../config/env.js';
 import { closePool, hasPendingQueries, query } from '../services/db/pool.js';
+import { formatDate, getNextSaturday, getSeasonNameForDate } from '../utils/date-utils.js';
 import { runSql, serverUrl, templateName } from './db-server.js';
 
 // 在任何測試裝假時鐘之前先留一份
@@ -105,6 +106,12 @@ export async function seedSeason(season: SeasonSeed): Promise<number> {
     await query('INSERT INTO season_members (season_id, member_id) VALUES ($1, $2)', [id, await memberId(who)]);
   }
   return id;
+}
+
+/** 下週六那一季，成員是 `ALICE` 和 `BOB`（對應行事曆和人員清單 fixture）。要先 `seedMembers(ALICE, BOB)`。 */
+export function seedEventSeason(overrides: Partial<SeasonSeed> = {}): Promise<number> {
+  const name = getSeasonNameForDate(formatDate(getNextSaturday()));
+  return seedSeason({ name, members: ['Alice', 'Bob'], courts: 3, guestFee: 200, ...overrides });
 }
 
 export interface ActivitySeed {

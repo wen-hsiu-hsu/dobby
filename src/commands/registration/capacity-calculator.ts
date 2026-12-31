@@ -10,7 +10,7 @@ export interface CalendarEventData {
 }
 
 export interface SeasonData {
-  members: string[];     // relation pageIds of People (報名人)
+  members: readonly unknown[]; // 季租成員，只看人數
   courts: number;        // 場地數
 }
 

@@ -3,7 +3,7 @@ import { env } from '../config/env.js';
 import { groupStatusLine, setGroupStatus, setHolidays } from '../services/ai/context.js';
 import { fetchHolidays } from '../services/ai/holidays.js';
 import { summarizeGroup } from '../services/ai/memory.js';
-import { getEventOccupancy } from '../services/notion/event-occupancy.js';
+import { getEventOccupancy } from '../services/event-occupancy.js';
 import { formatDate, getNextSaturday } from '../utils/date-utils.js';
 import { logger } from '../utils/logger.js';
 import { runWithContext } from '../utils/request-context.js';

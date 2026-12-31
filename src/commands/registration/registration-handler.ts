@@ -1,7 +1,7 @@
 import { replyMessage } from '../../services/line/reply-service.js';
 import * as calendarRepo from '../../services/notion/calendar-repository.js';
-import * as seasonRepo from '../../services/notion/season-repository.js';
-import { getEventOccupancy } from '../../services/notion/event-occupancy.js';
+import * as seasonRepo from '../../services/db/season-repository.js';
+import { getCalendarOccupancy } from '../../services/notion/event-occupancy.js';
 import { withFreshCalendarEvent } from './with-fresh-calendar-event.js';
 import { resolveTarget } from './target-resolver.js';
 import { calculateAddCapacity, calculateRemoveCapacity } from './capacity-calculator.js';
@@ -52,7 +52,7 @@ export async function handleRegistration(
   try {
     [resolved, activeSeason] = await Promise.all([
       resolveTarget(target, event.source.userId),
-      seasonRepo.findByNameCached(seasonName),
+      seasonRepo.findByName(seasonName),
     ]);
   } catch (err) {
     logger.error({ err }, `${LOG_CONTEXT} error`);
@@ -73,20 +73,20 @@ export async function handleRegistration(
     await replyMessage(event.replyToken, [{ type: 'text', text }]);
     return;
   }
-  const targetDetail = { actorUserId, targetPersonPageId: resolved.personPageId };
+  const targetDetail = { actorUserId, targetMemberId: resolved.memberId };
   if (!activeSeason) {
     logOutcome(LOG_CONTEXT, { outcome: 'season-not-found', ...requestSummary, resolvedVia: resolved.resolvedVia }, targetDetail);
     await replyMessage(event.replyToken, [{ type: 'text', text: `找不到 ${seasonName} 季租資料` }]);
     return;
   }
 
-  const isSelfSeasonMember = activeSeason.members.includes(resolved.personPageId);
+  const isSelfSeasonMember = activeSeason.members.some((m) => m.memberId === resolved.memberId);
 
   await withFreshCalendarEvent(
     event.replyToken,
     nextSaturday,
     LOG_CONTEXT,
-    () => getEventOccupancy(nextSaturday, activeSeason),
+    () => getCalendarOccupancy(nextSaturday, activeSeason),
     async (occupancy) => {
       const { event: freshEvent, season: freshSeason } = occupancy;
 
@@ -120,7 +120,6 @@ export async function handleRegistration(
           totalSlots: occupancy.totalSlots,
           presentSeasonMembers: occupancy.presentSeasonMembers,
           guestFee: occupancy.season.guestFee,
-          eventPageId: freshEvent.pageId,
           absenteePageIds: freshEvent.absentees,
         };
       }
@@ -181,7 +180,6 @@ export async function handleRegistration(
         totalSlots: occupancy.totalSlots,
         presentSeasonMembers: occupancy.presentSeasonMembers,
         guestFee: occupancy.season.guestFee,
-        eventPageId: freshEvent.pageId,
         absenteePageIds: freshEvent.absentees,
       };
     }

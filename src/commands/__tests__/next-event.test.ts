@@ -3,14 +3,19 @@ import { createTestBot } from '../../test-utils/create-test-bot.js';
 import { replyText } from '../../test-utils/index.js';
 import { cardHeroSummary } from '../registration/__tests__/card-nav.js';
 import * as mutex from '../../services/mutex.js';
-import { ALICE, BOB, seedMembers, useTestDatabase } from '../../test-utils/database.js';
+import { ALICE, BOB, seedActivity, seedEventSeason, seedMembers, useTestDatabase } from '../../test-utils/database.js';
+import { formatDate, getNextSaturday } from '../../utils/date-utils.js';
 
 vi.mock('../../services/notion/notion-fetch.js');
 vi.mock('../../config/line.js');
 vi.mock('../../services/mutex.js');
 
 useTestDatabase();
-beforeEach(() => seedMembers(ALICE, BOB));
+beforeEach(async () => {
+  await seedMembers(ALICE, BOB);
+  await seedEventSeason();
+  await seedActivity({ date: formatDate(getNextSaturday()) });
+});
 
 describe('next-event', () => {
   it('shows members the same card as admins, with nothing else when no task is pending', async () => {
@@ -57,7 +62,7 @@ describe('next-event', () => {
     expect(summary.title).toBe('本週打球');
     expect(summary.subtitle).toBe('不能到請喊聲');
 
-    // season fixture: courts=3, members=[person-1, person-2]; calendar fixture: no absentees/guests
+    // seedEventSeason: courts=3, members=[Alice, Bob]; the activity has no absentees or guests
     // calculateTotalSlots: courts(3)*7 - members(2) + absentees(0) = 19
     const altText = replyText(messages[0]);
     expect(altText).toContain('零打名額 19 人');

@@ -1,30 +1,17 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { buildWeeklyStatusReply } from '../weekly-status-message.js';
 import { cardHeroSummary } from '../registration/__tests__/card-nav.js';
 import { FLEX_ASSET_ROOT, FLEX_ICONS } from '../../config/flex-assets.js';
-import * as peopleRepo from '../../services/notion/people-repository.js';
-import type { EventOccupancy } from '../../services/notion/event-occupancy.js';
-import type { CalendarEvent, SeasonRecord, PersonRecord } from '../../types/models.js';
+import type { EventOccupancy } from '../../services/event-occupancy.js';
+import type { Activity, Season } from '../../types/models.js';
 
-vi.mock('../../services/notion/people-repository.js');
-
-const findAbsenteesMock = vi.mocked(peopleRepo.findAbsenteesOfEvent);
-
-function makeCalendarEvent(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
-  return {
-    pageId: 'cal-1',
-    date: '2026-09-26',
-    absentees: [],
-    guests: [],
-    isPaused: false,
-    courts: null,
-    ...overrides,
-  };
+function makeActivity(overrides: Partial<Activity> = {}): Activity {
+  return { date: '2026-09-26', absentees: [], guests: [], isPaused: false, courts: null, ...overrides };
 }
 
-function makeSeasonRecord(overrides: Partial<SeasonRecord> = {}): SeasonRecord {
+function makeSeason(overrides: Partial<Season> = {}): Season {
   return {
-    pageId: 'season-1',
+    id: 1,
     name: '2026-Q3',
     members: [],
     courts: 2,
@@ -36,23 +23,13 @@ function makeSeasonRecord(overrides: Partial<SeasonRecord> = {}): SeasonRecord {
     refundPerPerson: null,
     balance: null,
     totalPrice: 12000,
-    playDatePageIds: [],
-    ...overrides,
-  };
-}
-
-function makePerson(overrides: Partial<PersonRecord> = {}): PersonRecord {
-  return {
-    pageId: 'person-1',
-    name: '某人',
-    hasPaid: true,
     ...overrides,
   };
 }
 
 function makeOccupancy(overrides: Partial<EventOccupancy> = {}): EventOccupancy {
-  const event = overrides.event ?? makeCalendarEvent();
-  const season = overrides.season ?? makeSeasonRecord();
+  const event = overrides.event ?? makeActivity();
+  const season = overrides.season ?? makeSeason();
   return {
     event,
     season,
@@ -66,20 +43,15 @@ function makeOccupancy(overrides: Partial<EventOccupancy> = {}): EventOccupancy 
 }
 
 describe('buildWeeklyStatusReply', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    findAbsenteesMock.mockResolvedValue([]);
-  });
-
-  it('回傳 flex 訊息，用跟報名卡片同一個 buildStatusCardBubble 組裝（正常週）', async () => {
+  it('回傳 flex 訊息，用跟報名卡片同一個 buildStatusCardBubble 組裝（正常週）', () => {
     const occupancy = makeOccupancy({
-      event: makeCalendarEvent({ guests: ['小明', '小華'] }),
-      season: makeSeasonRecord({ guestFee: 200 }),
+      event: makeActivity({ guests: ['小明', '小華'] }),
+      season: makeSeason({ guestFee: 200 }),
       totalSlots: 4,
       presentSeasonMembers: 3,
     });
 
-    const reply = await buildWeeklyStatusReply(occupancy, '2026-09-26');
+    const reply = buildWeeklyStatusReply(occupancy, '2026-09-26');
 
     expect(reply.type).toBe('flex');
     const summary = cardHeroSummary(reply.contents as any);
@@ -89,30 +61,30 @@ describe('buildWeeklyStatusReply', () => {
     expect(summary.subtitle).toBe('不能到請喊聲');
   });
 
-  it('本週場地數跟季預設不同時，副標題與 altText 都加註「本週調整」', async () => {
+  it('本週場地數跟季預設不同時，副標題與 altText 都加註「本週調整」', () => {
     const occupancy = makeOccupancy({
-      event: makeCalendarEvent({ courts: 1 }),
-      season: makeSeasonRecord({ courts: 2 }),
+      event: makeActivity({ courts: 1 }),
+      season: makeSeason({ courts: 2 }),
       courts: 1,
       totalSlots: 5,
     });
 
-    const reply = await buildWeeklyStatusReply(occupancy, '2026-09-26');
+    const reply = buildWeeklyStatusReply(occupancy, '2026-09-26');
 
     const summary = cardHeroSummary(reply.contents as any);
     expect(summary.subtitle).toBe('不能到請喊聲・本週 1 面場');
     expect(reply.altText).toContain('場地：1 面（本週調整）');
   });
 
-  it('場地數跟季預設相同時，副標題不加註，altText 的場地行沒有「本週調整」', async () => {
+  it('場地數跟季預設相同時，副標題不加註，altText 的場地行沒有「本週調整」', () => {
     const occupancy = makeOccupancy({
-      season: makeSeasonRecord({ courts: 5 }),
+      season: makeSeason({ courts: 5 }),
       courts: 5,
       totalSlots: 33,
       presentSeasonMembers: 2,
     });
 
-    const reply = await buildWeeklyStatusReply(occupancy, '2026-09-26');
+    const reply = buildWeeklyStatusReply(occupancy, '2026-09-26');
 
     const summary = cardHeroSummary(reply.contents as any);
     expect(summary.subtitle).toBe('不能到請喊聲');
@@ -121,13 +93,13 @@ describe('buildWeeklyStatusReply', () => {
     expect(reply.altText).not.toContain('本週調整');
   });
 
-  it('零打名單用完整 event.guests，包含空位合併行（跟報名卡片同格式），沒有「新增」標記', async () => {
+  it('零打名單用完整 event.guests，包含空位合併行（跟報名卡片同格式），沒有「新增」標記', () => {
     const occupancy = makeOccupancy({
-      event: makeCalendarEvent({ guests: ['A', 'B'] }),
+      event: makeActivity({ guests: ['A', 'B'] }),
       totalSlots: 4,
     });
 
-    const reply = await buildWeeklyStatusReply(occupancy, '2026-09-26');
+    const reply = buildWeeklyStatusReply(occupancy, '2026-09-26');
 
     const body = (reply.contents as any).body.contents[0].contents;
     // head row + 2 guest rows + 1 merged empty row（totalSlots=4, filled=2）
@@ -137,14 +109,14 @@ describe('buildWeeklyStatusReply', () => {
     }
   });
 
-  it('本週出席＝季租出席（presentSeasonMembers）＋零打數，跟報名卡片一致', async () => {
+  it('本週出席＝季租出席（presentSeasonMembers）＋零打數，跟報名卡片一致', () => {
     const occupancy = makeOccupancy({
-      event: makeCalendarEvent({ guests: ['A', 'B'] }),
+      event: makeActivity({ guests: ['A', 'B'] }),
       presentSeasonMembers: 8,
       totalSlots: 4,
     });
 
-    const reply = await buildWeeklyStatusReply(occupancy, '2026-09-26');
+    const reply = buildWeeklyStatusReply(occupancy, '2026-09-26');
 
     const presentRow = (reply.contents as any).body.contents[4];
     const spans = presentRow.contents[1].contents;
@@ -152,38 +124,36 @@ describe('buildWeeklyStatusReply', () => {
     expect(spans[1]).toMatchObject({ text: ' 人（季租 8・零打 2）' });
   });
 
-  it('請假名單完整列出（不截斷），透過 peopleRepo.findAbsenteesOfEvent 查姓名', async () => {
-    findAbsenteesMock.mockResolvedValue([makePerson({ name: '小美' }), makePerson({ name: '小強' })]);
+  it('請假名單完整列出（不截斷）', () => {
     const occupancy = makeOccupancy({
-      event: makeCalendarEvent({ absentees: ['p-a', 'p-b'] }),
+      event: makeActivity({ absentees: ['小美', '小強'] }),
     });
 
-    const reply = await buildWeeklyStatusReply(occupancy, '2026-09-26');
+    const reply = buildWeeklyStatusReply(occupancy, '2026-09-26');
 
-    expect(findAbsenteesMock).toHaveBeenCalledWith(occupancy.event);
     const leaveSection = (reply.contents as any).body.contents[2];
     expect(leaveSection.contents[1].text).toBe('小美、小強');
     expect(leaveSection.contents[1].maxLines).toBeUndefined();
   });
 
-  it('底部保留三顆按鈕（+1 零打／−1 零打／請假），跟報名卡片相同', async () => {
+  it('底部保留三顆按鈕（+1 零打／−1 零打／請假），跟報名卡片相同', () => {
     const occupancy = makeOccupancy();
 
-    const reply = await buildWeeklyStatusReply(occupancy, '2026-09-26');
+    const reply = buildWeeklyStatusReply(occupancy, '2026-09-26');
 
     const footer = (reply.contents as any).footer.contents;
     expect(footer.map((b: any) => b.action.text)).toEqual(['@Dobby +1', '@Dobby -1', '@Dobby 假']);
   });
 
-  it('altText 用「本週打球・不能到請喊聲」開頭，包含日期、零打名額、請假、總人數', async () => {
+  it('altText 用「本週打球・不能到請喊聲」開頭，包含日期、零打名額、請假、總人數', () => {
     const occupancy = makeOccupancy({
-      event: makeCalendarEvent({ guests: ['小明'] }),
-      season: makeSeasonRecord({ guestFee: 200 }),
+      event: makeActivity({ guests: ['小明'] }),
+      season: makeSeason({ guestFee: 200 }),
       totalSlots: 4,
       presentSeasonMembers: 3,
     });
 
-    const reply = await buildWeeklyStatusReply(occupancy, '2026-09-26');
+    const reply = buildWeeklyStatusReply(occupancy, '2026-09-26');
 
     expect(reply.altText).toContain('本週打球・不能到請喊聲');
     expect(reply.altText).toContain('2026-09-26');
@@ -193,10 +163,10 @@ describe('buildWeeklyStatusReply', () => {
   });
 
   describe('暫停週', () => {
-    it('保留標題區（照片、日期與費用行、徽章灰底＋ban-dark、標題「本週活動暫停」）', async () => {
-      const occupancy = makeOccupancy({ event: makeCalendarEvent({ isPaused: true }), season: makeSeasonRecord({ guestFee: 170 }) });
+    it('保留標題區（照片、日期與費用行、徽章灰底＋ban-dark、標題「本週活動暫停」）', () => {
+      const occupancy = makeOccupancy({ event: makeActivity({ isPaused: true }), season: makeSeason({ guestFee: 170 }) });
 
-      const reply = await buildWeeklyStatusReply(occupancy, '2026-09-26');
+      const reply = buildWeeklyStatusReply(occupancy, '2026-09-26');
 
       const contents = reply.contents as any;
       const dateText = contents.hero.contents[1].contents[0];
@@ -208,10 +178,10 @@ describe('buildWeeklyStatusReply', () => {
       expect(titleRow.contents[1]).toMatchObject({ text: '本週活動暫停' });
     });
 
-    it('拿掉右上剩餘名額／進度條、零打名單／請假／本週出席三段、底部按鈕', async () => {
-      const occupancy = makeOccupancy({ event: makeCalendarEvent({ isPaused: true }) });
+    it('拿掉右上剩餘名額／進度條、零打名單／請假／本週出席三段、底部按鈕', () => {
+      const occupancy = makeOccupancy({ event: makeActivity({ isPaused: true }) });
 
-      const reply = await buildWeeklyStatusReply(occupancy, '2026-09-26');
+      const reply = buildWeeklyStatusReply(occupancy, '2026-09-26');
 
       const contents = reply.contents as any;
       const titleRow = contents.hero.contents[1].contents[1].contents[0];
@@ -219,22 +189,21 @@ describe('buildWeeklyStatusReply', () => {
       expect(contents.hero.contents[1].contents[1].contents).toHaveLength(1); // 沒有副標題、沒有進度條
       expect(contents.body.contents).toHaveLength(1); // 沒有三段內文
       expect(contents.footer).toBeUndefined();
-      expect(findAbsenteesMock).not.toHaveBeenCalled();
     });
 
-    it('內文改放一行灰字「本週因故暫停，恢復後另行公告」', async () => {
-      const occupancy = makeOccupancy({ event: makeCalendarEvent({ isPaused: true }) });
+    it('內文改放一行灰字「本週因故暫停，恢復後另行公告」', () => {
+      const occupancy = makeOccupancy({ event: makeActivity({ isPaused: true }) });
 
-      const reply = await buildWeeklyStatusReply(occupancy, '2026-09-26');
+      const reply = buildWeeklyStatusReply(occupancy, '2026-09-26');
 
       const note = (reply.contents as any).body.contents[0];
       expect(note).toMatchObject({ type: 'text', text: '本週因故暫停，恢復後另行公告' });
     });
 
-    it('altText 至少含日期與「本週活動暫停」', async () => {
-      const occupancy = makeOccupancy({ event: makeCalendarEvent({ isPaused: true }) });
+    it('altText 至少含日期與「本週活動暫停」', () => {
+      const occupancy = makeOccupancy({ event: makeActivity({ isPaused: true }) });
 
-      const reply = await buildWeeklyStatusReply(occupancy, '2026-09-26');
+      const reply = buildWeeklyStatusReply(occupancy, '2026-09-26');
 
       expect(reply.altText).toContain('2026-09-26');
       expect(reply.altText).toContain('本週活動暫停');

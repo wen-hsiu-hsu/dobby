@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import cron from 'node-cron';
 import { env } from '../../config/env.js';
 import { contextLines, resetContext } from '../../services/ai/context.js';
-import { getEventOccupancy, type EventOccupancy } from '../../services/notion/event-occupancy.js';
+import { getEventOccupancy, type EventOccupancy } from '../../services/event-occupancy.js';
 import { logger } from '../../utils/logger.js';
 import { getReqId } from '../../utils/request-context.js';
 import {
@@ -15,7 +15,7 @@ import {
 import { summarizeGroup } from '../../services/ai/memory.js';
 
 vi.mock('node-cron');
-vi.mock('../../services/notion/event-occupancy.js');
+vi.mock('../../services/event-occupancy.js');
 vi.mock('../../services/ai/memory.js');
 vi.mock('../../utils/logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -59,9 +59,9 @@ describe('refreshGroupStatus', () => {
     expect(logger.info).toHaveBeenCalledWith({ status: STATUS }, 'AI group status refresh complete');
   });
 
-  it('keeps the last status when Notion fails, until it is an hour old', async () => {
+  it('keeps the last status when the database fails, until it is an hour old', async () => {
     await refreshGroupStatus();
-    vi.mocked(getEventOccupancy).mockRejectedValue(new Error('Notion 502'));
+    vi.mocked(getEventOccupancy).mockRejectedValue(new Error('connection refused'));
 
     await refreshGroupStatus();
 
@@ -70,7 +70,7 @@ describe('refreshGroupStatus', () => {
     expect(contextLines(Date.now() + 61 * 60 * 1000)).toEqual([]);
   });
 
-  it('drops the status when there is no calendar or season data for that date', async () => {
+  it('drops the status when there is no activity or season data for that date', async () => {
     await refreshGroupStatus();
     vi.mocked(getEventOccupancy).mockResolvedValue(null);
 

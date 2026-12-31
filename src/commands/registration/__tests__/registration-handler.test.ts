@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { handleRegistration } from '../registration-handler.js';
 import * as calendarRepo from '../../../services/notion/calendar-repository.js';
-import * as seasonRepo from '../../../services/notion/season-repository.js';
+import * as seasonRepo from '../../../services/db/season-repository.js';
 import * as peopleRepo from '../../../services/notion/people-repository.js';
 import * as mutex from '../../../services/mutex.js';
 import { resolveTarget } from '../target-resolver.js';
@@ -14,7 +14,7 @@ import { BADGE_COLORS } from '../flex-status-card.js';
 import { cardHeroSummary, guestRows } from './card-nav.js';
 
 vi.mock('../../../services/notion/calendar-repository.js');
-vi.mock('../../../services/notion/season-repository.js');
+vi.mock('../../../services/db/season-repository.js');
 vi.mock('../../../services/notion/people-repository.js');
 vi.mock('../target-resolver.js');
 vi.mock('../../../services/line/reply-service.js');
@@ -31,11 +31,14 @@ function makeEvent(text: string, mentionees: any[] = []) {
   };
 }
 
-function baseSeason(overrides: Partial<Awaited<ReturnType<typeof seasonRepo.findByNameCached>>> = {}) {
+/** 季租成員只看 memberId。 */
+const seasonMembers = (...ids: number[]) => ids.map((memberId) => ({ memberId, name: `M${memberId}`, lineName: null }));
+
+function baseSeason(overrides: Partial<Awaited<ReturnType<typeof seasonRepo.findByName>>> = {}) {
   return {
-    pageId: 'season-1',
+    id: 1,
     name: getCurrentSeasonName(),
-    members: ['person-1'],
+    members: seasonMembers(1),
     courts: 2,
     guestFee: 200,
     location: '',
@@ -44,8 +47,7 @@ function baseSeason(overrides: Partial<Awaited<ReturnType<typeof seasonRepo.find
     actualFeePerPerson: null,
     refundPerPerson: null,
     balance: null,
-    totalPrice: null,
-    playDatePageIds: [],
+    totalPrice: 0,
     ...overrides,
   } as any;
 }
@@ -80,23 +82,10 @@ function cardSummary() {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(resolveTarget).mockResolvedValue({ personPageId: 'person-1', displayName: 'Alice', resolvedVia: 'self' });
-  vi.mocked(seasonRepo.findByNameCached).mockResolvedValue(baseSeason());
+  vi.mocked(resolveTarget).mockResolvedValue({ memberId: 1, rosterName: 'Alice', displayName: 'Alice', resolvedVia: 'self' });
+  vi.mocked(seasonRepo.findByName).mockResolvedValue(baseSeason());
   vi.mocked(calendarRepo.findByDate).mockResolvedValue(baseCalendarEvent());
-  vi.mocked(peopleRepo.findByPageIds).mockImplementation(async (ids: string[]) =>
-    ids.map((id) => ({
-      pageId: id,
-      name: id === 'person-1' ? 'Alice' : id,
-      hasPaid: true,
-    })),
-  );
-  vi.mocked(peopleRepo.findAbsenteesOfEvent).mockImplementation(async (event) =>
-    event.absentees.map((id) => ({
-      pageId: id,
-      name: id === 'person-1' ? 'Alice' : id,
-      hasPaid: true,
-    })),
-  );
+  vi.mocked(peopleRepo.findNamesByPageIds).mockImplementation(async (ids) => ids.map((id) => (id === 'person-1' ? 'Alice' : id)));
   vi.mocked(mutex.withMutex).mockImplementation(async (_key, fn) => fn());
 });
 
@@ -111,8 +100,8 @@ describe('handleRegistration', () => {
   });
 
   it('registers a guest for a non-season-member (零打) self sign-up without the 的朋友 suffix', async () => {
-    vi.mocked(resolveTarget).mockResolvedValue({ personPageId: 'person-2', displayName: 'Bob', resolvedVia: 'mention' });
-    vi.mocked(seasonRepo.findByNameCached).mockResolvedValue(baseSeason({ members: ['person-1'] }));
+    vi.mocked(resolveTarget).mockResolvedValue({ memberId: 2, rosterName: 'Bob', displayName: 'Bob', resolvedVia: 'mention' });
+    vi.mocked(seasonRepo.findByName).mockResolvedValue(baseSeason({ members: seasonMembers(1) }));
     const event = makeEvent('@Dobby +1');
 
     await handleRegistration(event, 1, false);
@@ -130,8 +119,8 @@ describe('handleRegistration', () => {
 
   it('caps a non-admin request that exceeds remaining capacity and reports cappedAt in the headline', async () => {
     // courts(1) * 7 - members(1) + absentees(0) = 6 available slots
-    vi.mocked(resolveTarget).mockResolvedValue({ personPageId: 'person-2', displayName: 'Bob', resolvedVia: 'mention' });
-    vi.mocked(seasonRepo.findByNameCached).mockResolvedValue(baseSeason({ members: ['person-1'], courts: 1 }));
+    vi.mocked(resolveTarget).mockResolvedValue({ memberId: 2, rosterName: 'Bob', displayName: 'Bob', resolvedVia: 'mention' });
+    vi.mocked(seasonRepo.findByName).mockResolvedValue(baseSeason({ members: seasonMembers(1), courts: 1 }));
     const event = makeEvent('@Dobby +10');
 
     await handleRegistration(event, 10, false);
@@ -153,8 +142,8 @@ describe('handleRegistration', () => {
   it('caps +N against the calendar 場地數 when set, and shows the same total in the reply', async () => {
     // calendar courts(1) * 7 - members(1) + absentees(0) = 6 slots;
     // the season default (2 courts) would have allowed 13 — must not be used for the gate
-    vi.mocked(resolveTarget).mockResolvedValue({ personPageId: 'person-2', displayName: 'Bob', resolvedVia: 'mention' });
-    vi.mocked(seasonRepo.findByNameCached).mockResolvedValue(baseSeason({ members: ['person-1'], courts: 2 }));
+    vi.mocked(resolveTarget).mockResolvedValue({ memberId: 2, rosterName: 'Bob', displayName: 'Bob', resolvedVia: 'mention' });
+    vi.mocked(seasonRepo.findByName).mockResolvedValue(baseSeason({ members: seasonMembers(1), courts: 2 }));
     vi.mocked(calendarRepo.findByDate).mockResolvedValue(baseCalendarEvent({ courts: 1 }));
     const event = makeEvent('@Dobby +10');
 
@@ -170,7 +159,7 @@ describe('handleRegistration', () => {
   });
 
   it('marks only the newly added guest rows with the「新增」flag, not pre-existing ones', async () => {
-    vi.mocked(resolveTarget).mockResolvedValue({ personPageId: 'person-2', displayName: 'Bob', resolvedVia: 'mention' });
+    vi.mocked(resolveTarget).mockResolvedValue({ memberId: 2, rosterName: 'Bob', displayName: 'Bob', resolvedVia: 'mention' });
     vi.mocked(calendarRepo.findByDate).mockResolvedValue(baseCalendarEvent({ guests: ['Existing'] }));
     const event = makeEvent('@Dobby +2 @Bob', [{ type: 'user', userId: 'u-bob', index: 0, length: 4 }]);
 
@@ -185,7 +174,7 @@ describe('handleRegistration', () => {
   });
 
   it('lets an admin register on behalf of another target even though target.isSelf is false', async () => {
-    vi.mocked(resolveTarget).mockResolvedValue({ personPageId: 'person-2', displayName: 'Bob', resolvedVia: 'mention' });
+    vi.mocked(resolveTarget).mockResolvedValue({ memberId: 2, rosterName: 'Bob', displayName: 'Bob', resolvedVia: 'mention' });
     const event = makeEvent('@Dobby +1 @Bob', [{ type: 'user', userId: 'u-bob', index: 0, length: 6 }]);
 
     await handleRegistration(event, 1, true);
@@ -202,7 +191,7 @@ describe('handleRegistration', () => {
 
     expect(replyText()).toBe('你不是管理員');
     expect(reply().type).toBe('text');
-    expect(seasonRepo.findByNameCached).not.toHaveBeenCalled();
+    expect(seasonRepo.findByName).not.toHaveBeenCalled();
     expect(calendarRepo.updateGuests).not.toHaveBeenCalled();
   });
 
@@ -213,7 +202,7 @@ describe('handleRegistration', () => {
 
     expect(replyText()).toBe('指令格式錯誤：指定對象需使用 @Name');
     expect(reply().type).toBe('text');
-    expect(seasonRepo.findByNameCached).not.toHaveBeenCalled();
+    expect(seasonRepo.findByName).not.toHaveBeenCalled();
     expect(calendarRepo.updateGuests).not.toHaveBeenCalled();
   });
 
@@ -226,7 +215,7 @@ describe('handleRegistration', () => {
     await handleRegistration(event, 1, false);
 
     expect(replyText()).toBe('指令格式錯誤：指定對象需使用 @Name');
-    expect(seasonRepo.findByNameCached).not.toHaveBeenCalled();
+    expect(seasonRepo.findByName).not.toHaveBeenCalled();
     expect(calendarRepo.updateGuests).not.toHaveBeenCalled();
   });
 
@@ -252,7 +241,7 @@ describe('handleRegistration', () => {
 
   it('still replies "account not found" (not the season error) when both lookups come back empty', async () => {
     vi.mocked(resolveTarget).mockResolvedValue(null);
-    vi.mocked(seasonRepo.findByNameCached).mockResolvedValue(null);
+    vi.mocked(seasonRepo.findByName).mockResolvedValue(null);
 
     await handleRegistration(makeEvent('@Dobby +1'), 1, false);
 
@@ -266,9 +255,9 @@ describe('handleRegistration', () => {
     const handling = handleRegistration(makeEvent('@Dobby +1'), 1, false);
     await Promise.resolve();
     expect(resolveTarget).toHaveBeenCalledWith(expect.objectContaining({ isSelf: true }), 'user-alice');
-    expect(seasonRepo.findByNameCached).toHaveBeenCalled();
+    expect(seasonRepo.findByName).toHaveBeenCalled();
 
-    finishResolve({ personPageId: 'person-1', displayName: 'Alice', resolvedVia: 'self' });
+    finishResolve({ memberId: 1, rosterName: 'Alice', displayName: 'Alice', resolvedVia: 'self' });
     await handling;
     expect(calendarRepo.updateGuests).toHaveBeenCalled();
   });
@@ -276,12 +265,12 @@ describe('handleRegistration', () => {
   // 取鎖前的查詢 throw 時 withFreshCalendarEvent 還沒接手，handler 要自己回覆，否則例外一路丟到 event-router 只記 log。
   it.each([
     ['the target lookup', () => vi.mocked(resolveTarget).mockRejectedValue(new Error('Notion 502'))],
-    ['the season lookup', () => vi.mocked(seasonRepo.findByNameCached).mockRejectedValue(new Error('Notion 502'))],
+    ['the season lookup', () => vi.mocked(seasonRepo.findByName).mockRejectedValue(new Error('Notion 502'))],
     [
       'the season lookup (with the target not found)',
       () => {
         vi.mocked(resolveTarget).mockResolvedValue(null);
-        vi.mocked(seasonRepo.findByNameCached).mockRejectedValue(new Error('Notion 502'));
+        vi.mocked(seasonRepo.findByName).mockRejectedValue(new Error('Notion 502'));
       },
     ],
   ])('replies "系統錯誤" without taking the lock when %s throws', async (_label, arrange) => {
@@ -299,7 +288,7 @@ describe('handleRegistration', () => {
   // 寫入已經成功才查請假人姓名，這時回「系統錯誤」會讓使用者重打 +N、重複報名。
   it('replies with the headline (not "系統錯誤") when the absentee-name lookup throws after the write', async () => {
     vi.mocked(calendarRepo.findByDate).mockResolvedValue(baseCalendarEvent({ absentees: ['person-9'] }));
-    vi.mocked(peopleRepo.findAbsenteesOfEvent).mockRejectedValue(new Error('Notion 502'));
+    vi.mocked(peopleRepo.findNamesByPageIds).mockRejectedValue(new Error('Notion 502'));
 
     await handleRegistration(makeEvent('@Dobby +1'), 1, false);
 
@@ -310,7 +299,7 @@ describe('handleRegistration', () => {
   });
 
   it('replies when the event season cannot be found, without touching the calendar', async () => {
-    vi.mocked(seasonRepo.findByNameCached).mockResolvedValue(null);
+    vi.mocked(seasonRepo.findByName).mockResolvedValue(null);
     const event = makeEvent('@Dobby +1');
 
     await handleRegistration(event, 1, false);
@@ -333,15 +322,15 @@ describe('handleRegistration', () => {
     it("looks up the event date's season (Q4), not today's (Q3)", async () => {
       await handleRegistration(makeEvent('@Dobby +1'), 1, false);
 
-      expect(seasonRepo.findByNameCached).toHaveBeenCalledWith('2026-Q4');
-      expect(seasonRepo.findByNameCached).not.toHaveBeenCalledWith('2026-Q3');
+      expect(seasonRepo.findByName).toHaveBeenCalledWith('2026-Q4');
+      expect(seasonRepo.findByName).not.toHaveBeenCalledWith('2026-Q3');
       expect(calendarRepo.findByDate).toHaveBeenCalledWith('2026-10-03');
     });
 
     it("registers a last-season member who isn't in the event season as 零打 themself, without 的朋友", async () => {
-      // 官穗妙 case: person-1 was a Q3 member but is not in Q4's members
-      vi.mocked(seasonRepo.findByNameCached).mockImplementation(async (name: string) =>
-        name === '2026-Q4' ? baseSeason({ name, members: ['person-9'] }) : baseSeason({ name, members: ['person-1'] }),
+      // Member 1 was in Q3 but is not in Q4's members
+      vi.mocked(seasonRepo.findByName).mockImplementation(async (name: string) =>
+        name === '2026-Q4' ? baseSeason({ name, members: seasonMembers(9) }) : baseSeason({ name, members: seasonMembers(1) }),
       );
 
       await handleRegistration(makeEvent('@Dobby +1'), 1, false);
@@ -350,7 +339,7 @@ describe('handleRegistration', () => {
     });
 
     it('replies with the event season name when that season has not been created yet', async () => {
-      vi.mocked(seasonRepo.findByNameCached).mockResolvedValue(null);
+      vi.mocked(seasonRepo.findByName).mockResolvedValue(null);
 
       await handleRegistration(makeEvent('@Dobby +1'), 1, false);
 
@@ -426,7 +415,7 @@ describe('handleRegistration', () => {
       });
       expect(outcomeDetail()).toEqual({
         actorUserId: 'user-alice',
-        targetPersonPageId: 'person-1',
+        targetMemberId: 1,
         addedGuests: ['Alice的朋友', 'Alice的朋友 (2)'],
       });
     });
@@ -506,8 +495,8 @@ describe('handleRegistration', () => {
       expect(card.subtitle).toBe('本次活動已暫停，無法報名');
     });
 
-    it('logs isSelfSeasonMember false when the target has no People page', async () => {
-      vi.mocked(resolveTarget).mockResolvedValue({ personPageId: '', displayName: 'alice-line', resolvedVia: 'self' });
+    it('logs isSelfSeasonMember false for an account that is not on the roster', async () => {
+      vi.mocked(resolveTarget).mockResolvedValue({ memberId: 7, rosterName: null, displayName: 'alice-line', resolvedVia: 'self' });
 
       await handleRegistration(makeEvent('@Dobby +1'), 1, false);
 
@@ -535,7 +524,7 @@ describe('handleRegistration', () => {
     });
 
     it('logs "season-not-found" with the season it looked for', async () => {
-      vi.mocked(seasonRepo.findByNameCached).mockResolvedValue(null);
+      vi.mocked(seasonRepo.findByName).mockResolvedValue(null);
 
       await handleRegistration(makeEvent('@Dobby +1'), 1, false);
 

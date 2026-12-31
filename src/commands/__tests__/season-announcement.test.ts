@@ -3,20 +3,16 @@ import { handleSeasonAnnouncement } from '../season-announcement.js';
 import * as announcementRepo from '../../services/db/announcement-repository.js';
 import * as paymentMethodRepo from '../../services/db/payment-method-repository.js';
 import { parseMarkdown } from '../../services/markdown.js';
-import * as seasonRepo from '../../services/notion/season-repository.js';
-import * as peopleRepo from '../../services/notion/people-repository.js';
-import * as calendarRepo from '../../services/notion/calendar-repository.js';
-import * as memberRepo from '../../services/db/member-repository.js';
+import * as seasonRepo from '../../services/db/season-repository.js';
+import * as activityRepo from '../../services/db/activity-repository.js';
 import { replyMessage } from '../../services/line/reply-service.js';
 import { replyText } from '../../test-utils/reply-text.js';
-import type { SeasonRecord } from '../../types/models.js';
+import type { Season, SeasonMember } from '../../types/models.js';
 
 vi.mock('../../services/db/announcement-repository.js');
 vi.mock('../../services/db/payment-method-repository.js');
-vi.mock('../../services/notion/season-repository.js');
-vi.mock('../../services/notion/people-repository.js');
-vi.mock('../../services/notion/calendar-repository.js');
-vi.mock('../../services/db/member-repository.js');
+vi.mock('../../services/db/season-repository.js');
+vi.mock('../../services/db/activity-repository.js');
 vi.mock('../../services/line/reply-service.js');
 
 const DIVIDER = '————————';
@@ -36,9 +32,14 @@ function tableBlock(...rows: string[][]) {
   return [line(header!), line(header!.map(() => '---')), ...data.map(line)].join('\n');
 }
 
-function makeSeason(overrides: Partial<SeasonRecord>): SeasonRecord {
+/** 1–3 號連了 LINE 帳號（@ 的是 LINE 顯示名），4 號沒有，退回名冊名。 */
+function member(n: number): SeasonMember {
+  return { memberId: n, name: n === 4 ? '大衛' : `姓名-person-${n}`, lineName: ['Alice', 'Bob', 'Carol'][n - 1] ?? null };
+}
+
+function makeSeason(overrides: Partial<Season>): Season {
   return {
-    pageId: 'season-page',
+    id: 0,
     name: '2026-Q2',
     members: [],
     courts: 2,
@@ -50,23 +51,21 @@ function makeSeason(overrides: Partial<SeasonRecord>): SeasonRecord {
     refundPerPerson: null,
     balance: null,
     totalPrice: 23400,
-    playDatePageIds: [],
     ...overrides,
   };
 }
 
 // 季租資料：2026-Q2 每人實際收費 2340；上一季 2026-Q1 季打退費 140、結餘 2173（2026-10-01 Notion 2026-Q4／Q3 的實際數字）
 const CURRENT_SEASON = makeSeason({
-  pageId: 'season-q2',
+  id: 2,
   name: '2026-Q2',
-  members: ['person-1', 'person-2', 'person-3'],
-  playDatePageIds: ['cal-1'],
+  members: [1, 2, 3].map(member),
   actualFeePerPerson: 2340,
 });
 const PREVIOUS_SEASON = makeSeason({
-  pageId: 'season-q1',
+  id: 1,
   name: '2026-Q1',
-  members: ['person-1', 'person-2', 'person-4'],
+  members: [1, 2, 4].map(member),
   actualFeePerPerson: 2150,
   refundPerPerson: 140,
   balance: 2173,
@@ -144,29 +143,7 @@ beforeEach(() => {
     return null;
   });
 
-  vi.mocked(calendarRepo.findPlayDatesOfSeason).mockResolvedValue([
-    { pageId: 'cal-1', date: '2026-04-04T20:00:00.000+08:00', absentees: [], guests: [], isPaused: false, courts: null },
-  ]);
-
-  // 名冊名對到 People 的姓名，@ 的是 LINE 顯示名稱。person-4（只在上一季、退費）沒有連 LINE 帳號。
-  vi.mocked(memberRepo.findAccounts).mockResolvedValue(
-    ['Alice', 'Bob', 'Carol'].map((lineDisplayName, i) => ({
-      id: i + 1,
-      lineUserId: `u${i + 1}`,
-      name: `姓名-person-${i + 1}`,
-      lineDisplayName,
-      isAdmin: false,
-      lineGroups: [],
-    })),
-  );
-
-  vi.mocked(peopleRepo.findMembersOfSeasons).mockImplementation(async (seasons) =>
-    [...new Set(seasons.flatMap((s) => s.members))].map((id) => ({
-      pageId: id,
-      name: id === 'person-4' ? '大衛' : `姓名-${id}`,
-      hasPaid: true,
-    })),
-  );
+  vi.mocked(activityRepo.findPlayDates).mockResolvedValue(['2026-04-04']);
 });
 
 async function replyMessages() {
@@ -202,12 +179,11 @@ function cardTitle(message: any): string {
 }
 
 describe('handleSeasonAnnouncement', () => {
-  it('loads members of the given and previous season in one call, and play dates of the given season only', async () => {
+  it('loads the play dates of the given season only', async () => {
     await handleSeasonAnnouncement('token', true, '2026Q2');
 
-    expect(peopleRepo.findMembersOfSeasons).toHaveBeenCalledTimes(1);
-    expect(peopleRepo.findMembersOfSeasons).toHaveBeenCalledWith([CURRENT_SEASON, PREVIOUS_SEASON]);
-    expect(calendarRepo.findPlayDatesOfSeason).toHaveBeenCalledWith(CURRENT_SEASON);
+    expect(activityRepo.findPlayDates).toHaveBeenCalledTimes(1);
+    expect(activityRepo.findPlayDates).toHaveBeenCalledWith(CURRENT_SEASON.id);
   });
 
   it('rejects non-admins without reading anything', async () => {
@@ -307,8 +283,8 @@ describe('handleSeasonAnnouncement', () => {
   });
 
   it('wraps across a year boundary when looking up the previous season', async () => {
-    const q1_2027 = makeSeason({ pageId: 'season-q1-2027', name: '2027-Q1', members: ['person-1'], actualFeePerPerson: 2000 });
-    const q4_2026 = makeSeason({ pageId: 'season-q4-2026', name: '2026-Q4', members: ['person-1'], refundPerPerson: 0, balance: 0 });
+    const q1_2027 = makeSeason({ name: '2027-Q1', members: [member(1)], actualFeePerPerson: 2000 });
+    const q4_2026 = makeSeason({ name: '2026-Q4', members: [member(1)], refundPerPerson: 0, balance: 0 });
     vi.mocked(seasonRepo.findByName).mockImplementation(async (name: string) => {
       if (name === '2027-Q1') return q1_2027;
       if (name === '2026-Q4') return q4_2026;
@@ -326,7 +302,7 @@ describe('handleSeasonAnnouncement', () => {
     const messages = await replyMessages();
     expect(messages.map((m) => m.type)).toEqual(['text', 'flex', 'flex']);
 
-    // {NEW_SEASON_NEWS}：news 的變數代入的是指令指定的 2026-Q2，只列 2026-Q2 的成員（不含上一季退費的 person-4）
+    // {NEW_SEASON_NEWS}：news 的變數代入的是指令指定的 2026-Q2，只列 2026-Q2 的成員（不含上一季退費的 4 號）
     expect(messages[0].text).toBe(
       [
         '報名名單',
@@ -381,7 +357,7 @@ describe('handleSeasonAnnouncement', () => {
         '新朋友 $2340',
         '@Carol',
         '退費 $140',
-        // person-4 has no USERS record — falls back to the People List name.
+        // 4 號沒有 LINE 帳號，退回名冊名
         '@大衛',
         'Q1 結餘 $2173',
         '',
@@ -472,7 +448,7 @@ describe('handleSeasonAnnouncement', () => {
     // 上一季的人全部續打：退費名單代入後是空字串
     vi.mocked(seasonRepo.findByName).mockImplementation(async (name: string) => {
       if (name === '2026-Q2') return CURRENT_SEASON;
-      if (name === '2026-Q1') return { ...PREVIOUS_SEASON, members: ['person-1', 'person-2'] };
+      if (name === '2026-Q1') return { ...PREVIOUS_SEASON, members: [1, 2].map(member) };
       return null;
     });
 

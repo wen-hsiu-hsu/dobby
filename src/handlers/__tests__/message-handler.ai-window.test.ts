@@ -6,10 +6,9 @@ import { getWindow, resetWindows } from '../../services/ai/conversation-window.j
 import { resetLimits } from '../../services/ai/limits.js';
 import { callAi } from '../../services/ai/workers-ai-client.js';
 import * as notionFetch from '../../services/notion/notion-fetch.js';
-import { clearAllReadCaches } from '../../services/notion/read-cache.js';
 import { runWithContext } from '../../utils/request-context.js';
 import { handleMessage } from '../message-handler.js';
-import { ALICE, BOB, seedMembers, useTestDatabase } from '../../test-utils/database.js';
+import { ALICE, BOB, seedEventSeason, seedMembers, useTestDatabase } from '../../test-utils/database.js';
 import { query } from '../../services/db/pool.js';
 
 vi.mock('../../services/notion/notion-fetch.js');
@@ -18,7 +17,10 @@ vi.mock('../../services/mutex.js');
 vi.mock('../../services/ai/workers-ai-client.js');
 
 useTestDatabase();
-beforeEach(() => seedMembers(ALICE, BOB));
+beforeEach(async () => {
+  await seedMembers(ALICE, BOB);
+  await seedEventSeason();
+});
 
 const GROUP = 'group-ai';
 const inGroup = { userId: 'user-alice', groupId: GROUP };
@@ -60,6 +62,7 @@ describe('conversation window writes', () => {
   });
 
   it('names a sender with no USERS record 某人', async () => {
+    await query('DELETE FROM season_members');
     await query('DELETE FROM members');
     const bot = createTestBot();
 
@@ -117,7 +120,6 @@ describe('conversation window writes', () => {
     async function runAll(aiEnabled: boolean) {
       env.AI_ENABLED = aiEnabled;
       vi.clearAllMocks();
-      clearAllReadCaches();
       const bot = createTestBot();
       const replies = [];
       for (const [i, text] of ['自由', '@Dobby +1', '今天好熱'].entries()) {
@@ -128,7 +130,6 @@ describe('conversation window writes', () => {
       return {
         replies,
         get: vi.mocked(notionFetch.notionGet).mock.calls,
-        getAll: vi.mocked(notionFetch.notionGetAllResults).mock.calls,
         post: vi.mocked(notionFetch.notionPost).mock.calls,
         patch: vi.mocked(notionFetch.notionPatch).mock.calls,
       };
