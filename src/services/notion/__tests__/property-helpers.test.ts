@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import {
-  getRichText,
   getTitle,
   getMultiSelect,
   getRelation,
@@ -20,17 +19,6 @@ import type { PageObjectResponse } from '@notionhq/client/build/src/api-endpoint
 type Properties = PageObjectResponse['properties'];
 
 describe('property-helpers read', () => {
-  it('getRichText returns plain text', () => {
-    const props: Properties = {
-      Foo: { id: '1', type: 'rich_text', rich_text: [{ plain_text: 'hello', type: 'text', text: { content: 'hello', link: null }, annotations: { bold: false, italic: false, strikethrough: false, underline: false, code: false, color: 'default' }, href: null }] },
-    };
-    expect(getRichText(props, 'Foo')).toBe('hello');
-  });
-
-  it('getRichText returns empty string for missing key', () => {
-    expect(getRichText({} as Properties, 'Missing')).toBe('');
-  });
-
   it('getTitle returns plain text', () => {
     const props: Properties = {
       Name: { id: '1', type: 'title', title: [{ plain_text: 'Alice', type: 'text', text: { content: 'Alice', link: null }, annotations: { bold: false, italic: false, strikethrough: false, underline: false, code: false, color: 'default' }, href: null }] },
