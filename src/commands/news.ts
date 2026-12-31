@@ -13,7 +13,7 @@ import {
   getSeasonMonthRange,
   groupDatesByMonth,
 } from '../utils/date-utils.js';
-import type { SeasonRecord, PersonRecord, CalendarEvent } from '../types/notion-models.js';
+import type { SeasonRecord, PersonRecord, CalendarEvent } from '../types/models.js';
 import { logger } from '../utils/logger.js';
 import { truncateAltText } from './flex-card-parts.js';
 import { fitsBubbleSizeLimit } from './name-list-card.js';

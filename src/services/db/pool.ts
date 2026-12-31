@@ -34,6 +34,11 @@ export async function query<Row extends pg.QueryResultRow>(sql: string, params: 
   }
 }
 
+/** 還有查詢在跑或排隊。測試清表前要等沒人 await 的寫入結束（test-utils/database.ts）。 */
+export function hasPendingQueries(): boolean {
+  return pool.waitingCount > 0 || pool.idleCount < pool.totalCount;
+}
+
 export function closePool(): Promise<void> {
   return pool.end();
 }

@@ -25,8 +25,6 @@ export interface FixtureOverrides {
   season?: Partial<NotionQueryResponse>;
   /** Override the people DB query response */
   people?: Partial<NotionQueryResponse>;
-  /** Override the users DB query response */
-  users?: Partial<NotionQueryResponse>;
 }
 
 // ── Fixture loading ────────────────────────────────────────────────────────────
@@ -49,17 +47,26 @@ const DB_ID_TO_FIXTURE: Record<string, string> = {
   'test-db-calendar': 'calendar',
   'test-db-season': 'season',
   'test-db-people': 'people',
-  'test-db-users': 'users',
 };
 
-function routePost(path: string, overrides: FixtureOverrides): unknown {
+type NotionPage = { id: string; properties: { Name?: { title: { plain_text: string }[] } } };
+
+/** 依姓名查人員清單要照 filter 回傳：名冊名到 page ID 的對應靠它（target-resolver.ts）。 */
+function filterByName(response: NotionQueryResponse, body: unknown): NotionQueryResponse {
+  const filter = (body as { filter?: { property?: string; title?: { equals?: string } } } | undefined)?.filter;
+  if (filter?.property !== 'Name') return response;
+  const results = (response.results as NotionPage[]).filter((p) => p.properties.Name?.title[0]?.plain_text === filter.title?.equals);
+  return { ...response, results };
+}
+
+function routePost(path: string, overrides: FixtureOverrides, body: unknown): unknown {
   for (const [dbId, fixtureName] of Object.entries(DB_ID_TO_FIXTURE)) {
     if (path.includes(dbId)) {
       const base = loadFixture(fixtureName);
       const override = overrides[fixtureName as keyof FixtureOverrides] as
         | Partial<NotionQueryResponse>
         | undefined;
-      return mergeFixture(base, override);
+      return filterByName(mergeFixture(base, override), body);
     }
   }
   // Fallback for /pages (create operations) — return empty page
@@ -67,14 +74,10 @@ function routePost(path: string, overrides: FixtureOverrides): unknown {
 }
 
 function routeGet(path: string, overrides: FixtureOverrides): unknown {
-  // /pages/<pageId> — look up in the users fixture (trackUser re-reads the sender's page
-  // by ID), then people
+  // /pages/<pageId> — look up in the people fixture
   const pageMatch = path.match(/\/pages\/([^/]+)/);
   if (pageMatch) {
     const pageId = pageMatch[1]!;
-    const users = mergeFixture(loadFixture('users'), overrides.users as Partial<NotionQueryResponse>);
-    const user = (users.results as Array<{ id: string }>).find((p) => p.id === pageId);
-    if (user) return user;
     const peopleBase = loadFixture('people');
     const people = mergeFixture(peopleBase, overrides.people as Partial<NotionQueryResponse>);
     const found = (people.results as Array<{ id: string }>).find((p) => p.id === pageId);
@@ -132,8 +135,9 @@ export interface TestBot {
 }
 
 /**
- * Creates a test bot instance with Notion API mocked via fixtures. Announcements and payment
- * methods come from Postgres: call `useTestDatabase()` and seed them (test-utils/database.ts).
+ * Creates a test bot instance with Notion API mocked via fixtures. Members, announcements and
+ * payment methods come from Postgres: call `useTestDatabase()` and seed them
+ * (test-utils/database.ts). Every message looks its sender up, so every test file needs it.
  *
  * **Requires these vi.mock calls at the top of the test file:**
  * ```ts
@@ -162,8 +166,8 @@ export function createTestBot(overrides: FixtureOverrides = {}): TestBot {
   );
 
   // Configure Notion POST mock — route to fixtures
-  vi.mocked(notionFetch.notionPost).mockImplementation(async (path: string) => {
-    return routePost(path, overrides);
+  vi.mocked(notionFetch.notionPost).mockImplementation(async (path: string, body: unknown) => {
+    return routePost(path, overrides, body);
   });
 
   // Configure Notion GET mock — route to fixtures

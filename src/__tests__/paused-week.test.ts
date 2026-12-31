@@ -1,11 +1,11 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { createTestBot, replyText } from '../test-utils/index.js';
-import { seedAnnouncements, useTestDatabase } from '../test-utils/database.js';
+import { ALICE, BOB, seedAnnouncements, seedMembers, useTestDatabase } from '../test-utils/database.js';
+import { query } from '../services/db/pool.js';
 import { lineClient } from '../config/line.js';
 import { env } from '../config/env.js';
 import { sendWeeklyPush } from '../schedulers/weekly-push.js';
 import seasonFixture from '../test-utils/fixtures/season.json' with { type: 'json' };
-import usersFixture from '../test-utils/fixtures/users.json' with { type: 'json' };
 import calendarFixture from '../test-utils/fixtures/calendar.json' with { type: 'json' };
 
 vi.mock('../services/notion/notion-fetch.js');
@@ -13,6 +13,7 @@ vi.mock('../config/line.js');
 vi.mock('../services/mutex.js');
 
 useTestDatabase();
+beforeEach(() => seedMembers(ALICE, BOB));
 
 // 行事曆 類型=打球暫停 的那週，所有讀行事曆的地方都當成不打球。
 
@@ -35,16 +36,7 @@ function calendarPage(id: string, date: string, opts: { paused?: boolean; guests
 
 const pausedWeek = { calendar: { results: [calendarPage('cal-paused', '2026-05-09', { paused: true })] } };
 
-const adminUsers = {
-  users: {
-    results: [
-      {
-        ...usersFixture.results[0]!,
-        properties: { ...usersFixture.results[0]!.properties, is_admin: { type: 'checkbox', checkbox: true } },
-      },
-    ],
-  },
-};
+const makeAliceAdmin = () => query('UPDATE members SET is_admin = true WHERE line_user_id = $1', ['user-alice']);
 
 afterEach(() => {
   vi.resetAllMocks();
@@ -63,7 +55,8 @@ describe('暫停週的請假／銷假', () => {
   });
 
   it.each(['@Dobby 假 @Bob', '@Dobby 銷假 @Bob'])('管理員代他人 %s → 一樣不寫 Notion', async (text) => {
-    const bot = createTestBot({ ...pausedWeek, ...adminUsers });
+    await makeAliceAdmin();
+    const bot = createTestBot(pausedWeek);
     const messages = await bot.run(text, { userId: 'user-alice' });
 
     expect(messages).toEqual([{ type: 'text', text: '本週活動暫停，不用請假' }]);
@@ -155,8 +148,8 @@ describe('公告的日期列表', () => {
 
   it('@Dobby season 的 {PLAY_DATES} 不列暫停的日期', async () => {
     await seedAnnouncements({ NEWS_TEMPLATE: '日期 {LIST_ALL_DATES}', NEW_SEASON: '{NEW_SEASON_NEWS}\n---\n日期 {PLAY_DATES}' });
+    await makeAliceAdmin();
     const bot = createTestBot({
-      ...adminUsers,
       season: { results: [seasonWithPlayDates] },
       calendar: playDatesCalendar,
     } as any);

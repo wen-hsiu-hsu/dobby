@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, beforeEach } from 'vitest';
 import { env } from '../config/env.js';
-import { closePool, query } from '../services/db/pool.js';
+import { closePool, hasPendingQueries, query } from '../services/db/pool.js';
 import { runSql, serverUrl, templateName } from './db-server.js';
+
+// 在任何測試裝假時鐘之前先留一份
+const realSetTimeout = globalThis.setTimeout;
 
 /**
  * 給這個測試檔一個自己的資料庫（從範本複製，結構同 db/schema.sql），每個測試前清空。
@@ -16,6 +19,9 @@ export function useTestDatabase(): void {
   });
 
   beforeEach(async () => {
+    // 上一個測試沒 await 的寫入（message-handler 對已知成員的 trackUser）要先跑完，
+    // 不然它可能落在清表之後，查不到成員就建一筆，撞到這個測試放的資料
+    while (hasPendingQueries()) await new Promise((resolve) => realSetTimeout(resolve, 5));
     const [{ tables }] = await query<{ tables: string }>(
       "SELECT string_agg(quote_ident(tablename), ', ') AS tables FROM pg_tables WHERE schemaname = 'public'",
     ) as [{ tables: string }];
@@ -39,5 +45,26 @@ export async function seedPaymentMethods(...methods: Array<[name: string, accoun
     await query('INSERT INTO payment_methods (name, account, note, sort_order) VALUES ($1, $2, $3, $4)', [
       name, account ?? null, note ?? null, index,
     ]);
+  }
+}
+
+export interface MemberSeed {
+  lineUserId?: string;
+  name?: string;
+  lineDisplayName?: string;
+  isAdmin?: boolean;
+  lineGroups?: string[];
+}
+
+/** 跟 fixtures/people.json 同一批人：Alice 連了 LINE 帳號 `user-alice`，Bob 只在名冊上。 */
+export const ALICE: MemberSeed = { lineUserId: 'user-alice', name: 'Alice' };
+export const BOB: MemberSeed = { name: 'Bob' };
+
+export async function seedMembers(...members: MemberSeed[]): Promise<void> {
+  for (const m of members) {
+    await query(
+      'INSERT INTO members (line_user_id, name, line_display_name, is_admin, line_groups) VALUES ($1, $2, $3, $4, $5)',
+      [m.lineUserId ?? null, m.name ?? null, m.lineDisplayName ?? null, m.isAdmin ?? false, m.lineGroups ?? []],
+    );
   }
 }

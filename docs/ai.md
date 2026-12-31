@@ -139,9 +139,9 @@ CF_ACCOUNT_ID=... CF_API_TOKEN=... npx tsx docs/ai-persona/model-test/summary.mj
 
 `src/services/ai/conversation-window.ts`，存在[狀態檔](#狀態檔)，重啟後讀回。
 
-**誰會被寫進去**：`AI_ENABLED=true`、來源是群組、群組 ID 在 `AI_GROUP_IDS` 的文字訊息，以及 Dobby 自己的 AI 回覆（`isDobby`）。管理員的聊天也寫。`@Dobby` 開頭但不是已知指令的訊息去掉 `@Dobby` 後寫入。私訊、聊天室（room）、已知的 `@Dobby` 指令和指令的回覆、非文字訊息、沒有 userId 的訊息、查 USERS 失敗的訊息都不寫。
+**誰會被寫進去**：`AI_ENABLED=true`、來源是群組、群組 ID 在 `AI_GROUP_IDS` 的文字訊息，以及 Dobby 自己的 AI 回覆（`isDobby`）。管理員的聊天也寫。`@Dobby` 開頭但不是已知指令的訊息去掉 `@Dobby` 後寫入。私訊、聊天室（room）、已知的 `@Dobby` 指令和指令的回覆、非文字訊息、沒有 userId 的訊息、查成員失敗的訊息都不寫。
 
-**每則存什麼**：`messageId`、`at`（LINE 的事件時間）、`name`、`text`、`isDobby`，不存 userId。`name` 是 USERS 的 `Custom Name`；空的、查無此人或長得像 LINE userId 時記「某人」。
+**每則存什麼**：`messageId`、`at`（LINE 的事件時間）、`name`、`text`、`isDobby`，不存 userId。`name` 是[成員](members.md)的 LINE 顯示名稱；空的、查無此人或長得像 LINE userId 時記「某人」。
 
 **重送不重複**：同一個 `messageId` 已在視窗裡就不再寫（LINE 重送事件時會發生）。
 

@@ -1,6 +1,6 @@
 import type { messagingApi } from '@line/bot-sdk';
 import * as announcementRepo from './db/announcement-repository.js';
-import { findAdmin } from './notion/users-repository.js';
+import { findAdmin } from './db/member-repository.js';
 import { blocksToText } from './markdown.js';
 import { logger } from '../utils/logger.js';
 
@@ -39,7 +39,7 @@ export async function buildJoinWelcome(): Promise<messagingApi.Message> {
     if (!text) return { type: 'text', text: FALLBACK_JOIN_TEXT };
 
     return buildTextV2(text, {
-      MANAGER: mentionUser(admin.userId),
+      MANAGER: mentionUser(admin.lineUserId),
     });
   } catch (err) {
     logger.error({ err }, 'buildJoinWelcome error, using fallback');
@@ -71,7 +71,7 @@ export async function buildMemberJoinedWelcome(
 
     return buildTextV2(text, {
       NEW_FRIEND: mentionUser(newMemberUserId),
-      MANAGER: mentionUser(admin.userId),
+      MANAGER: mentionUser(admin.lineUserId),
     });
   } catch (err) {
     logger.error({ err, newMemberUserId }, 'buildMemberJoinedWelcome error, using fallback');

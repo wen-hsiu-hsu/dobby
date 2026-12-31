@@ -8,7 +8,7 @@
 @Dobby +2（或 @Dobby @Vic +1）
     │
     ▼
-message-handler 判斷是報名／請假 → 依收到順序拿號碼（同步，見下方「進鎖順序」），再查 USERS
+message-handler 判斷是報名／請假 → 依收到順序拿號碼（同步，見下方「進鎖順序」），再查發話者的[成員](members.md)記錄
     │
     ▼
 Registration Parser
@@ -153,7 +153,7 @@ Mutex 以活動日期字串為 key（不是 calendar 頁面 ID，這樣不用多
 
 看法：`queuedAhead > 0` 表示有人同時操作同一場活動；`waitMs` 大而 `heldMs` 正常是被前面的人拖住，`heldMs` 本身就大則是鎖內的 Notion 呼叫慢（2026-10-04 起請假人姓名查詢和 LINE 回覆都移到鎖外，不算在 `heldMs` 裡）（對照同一 reqId 時間軸上的各步 `durationMs`）。逾時時，呼叫端那一行 warn 也帶 `queuedAhead` 和 `started`（逾時當下 `fn()` 開始了沒），摘要則要等背景任務跑完才寫出，會排在該事件 `Event processed` 之後。
 
-等級依 key 格式決定：key 是純日期（`YYYY-MM-DD`）才記 info，其他 key 一律 debug。`user-track-${userId}` 這種含 userId 的 key 因此不會把 userId 寫進 info 層（ADR 0005）；之後新增的 key 格式預設也走 debug，要放 info 得先確認 key 不含身分資訊，再改 `mutex.ts` 的 `INFO_SUMMARY_KEY`。
+等級依 key 格式決定：key 是純日期（`YYYY-MM-DD`）才記 info，其他 key 一律 debug。日期以外的 key 因此不會把可能帶身分的內容寫進 info 層（ADR 0005）；之後新增的 key 格式預設也走 debug，要放 info 得先確認 key 不含身分資訊，再改 `mutex.ts` 的 `INFO_SUMMARY_KEY`。
 
 ```
 src/services/mutex.ts
@@ -161,7 +161,7 @@ src/services/mutex.ts
 
 ### 進鎖順序（號碼牌閘門）
 
-mutex 的 FIFO 排的是「呼叫 `withMutex` 的先後」，但進鎖前要查 USERS、對象、季資料，沒命中讀取快取時每則 0.8～2.2 秒不等，單靠 mutex 會變成「誰先查完誰先進鎖」。為了做到先送先報，`+N`／`-N`／`假`／`銷假` 在 `message-handler.ts` 查 USERS 之前，就依收到的順序拿號碼（`src/services/entry-gate.ts`，key 同樣是活動日期，四種指令共用一條序列）。查詢照常並行，`withFreshCalendarEvent` 要呼叫 `withMutex` 時才等前面的號碼都進鎖或提早結束。前一號卡住時，從拿號碼起最多等 5 秒，超過就不照順序進鎖，記 warn `Entry gate wait capped; entering out of order`。正常進鎖記 info `Entry gate passed`（key 不是純日期時降為 debug 且不記 key，同 mutex 摘要的規則），欄位：
+mutex 的 FIFO 排的是「呼叫 `withMutex` 的先後」，但進鎖前要查成員、對象、季資料，每則花的時間長短不一，單靠 mutex 會變成「誰先查完誰先進鎖」。為了做到先送先報，`+N`／`-N`／`假`／`銷假` 在 `message-handler.ts` 查成員之前，就依收到的順序拿號碼（`src/services/entry-gate.ts`，key 同樣是活動日期，四種指令共用一條序列）。查詢照常並行，`withFreshCalendarEvent` 要呼叫 `withMutex` 時才等前面的號碼都進鎖或提早結束。前一號卡住時，從拿號碼起最多等 5 秒，超過就不照順序進鎖，記 warn `Entry gate wait capped; entering out of order`。正常進鎖記 info `Entry gate passed`（key 不是純日期時降為 debug 且不記 key，同 mutex 摘要的規則），欄位：
 
 | 欄位 | 意思 |
 |------|------|
@@ -172,18 +172,11 @@ mutex 的 FIFO 排的是「呼叫 `withMutex` 的先後」，但進鎖前要查 
 
 設計理由、不能改成的寫法見 [ADR 0018](adr/0018-entry-gate-orders-lock-entry.md)。
 
-### 進鎖前的讀取快取
+### 進鎖前的季資料快取
 
-進鎖前的三個查詢都先讀 in-memory 快取，命中時這段只要幾毫秒：
-- 發話者的 USERS（`usersRepo.findByUserId`）
-- 對象的 People 姓名（`peopleRepo.findNameByPageId`）
-- 季資料（`seasonRepo.findByNameCached`）
+季資料（`seasonRepo.findByNameCached`）讀 in-memory 快取，TTL 60 秒，只有報名／請假使用，其他指令照樣即時查。所以在 Notion 改了季租名單或季預設場地數，60 秒內的報名／請假可能還用舊值。快取不能取代閘門，也不會提高鎖內的吞吐量。做法見 [ADR 0020](adr/0020-pre-lock-read-cache.md)。
 
-USERS 和 People 每 15 分鐘整表重載一次（`src/schedulers/read-cache-refresh.ts`），bot 自己寫入 USERS 時會用寫入 API 的回傳值立刻更新快取。季資料 TTL 60 秒，只有報名／請假使用，其他指令照樣即時查。
-
-直接在 Notion 手動改的資料會延遲生效：季租名單、季預設場地數最多 60 秒；`is_admin`、`Registered name`、People 姓名最多約 15 分鐘。這段時間內名額或報名名稱可能用舊值計算。要立刻生效的話，按 `/logs` 頁首的「清除快取」（`docs/logging.md`「清除讀取快取按鈕」）。
-
-快取不能取代閘門，也不會提高鎖內的吞吐量。做法、失效規則和不能改成的寫法見 [ADR 0020](adr/0020-pre-lock-read-cache.md)。
+成員查詢（Postgres）和對象在人員清單的頁面查詢（Notion）都不快取。
 
 ## Target Resolver（誰在報名）
 
@@ -191,13 +184,13 @@ USERS 和 People 每 15 分鐘整表重載一次（`src/schedulers/read-cache-re
 
 | 情境 | 判斷條件 | 處理方式 |
 |------|----------|----------|
-| 自己報名 | 無 mention | 直接沿用 `message-handler` 開頭查到的 USERS 記錄，不重查；那時查無此人（`null`）才重新查一次 USERS——群組裡第一次發言就下指令的新使用者，會先等記錄建好才走到這步（見 `docs/notion/databases.md` USERS 小節），所以開頭的 `null` 已經過時，不能當成「沒有帳號」（見 [ADR 0009](adr/0009-actor-users-snapshot-non-null-only.md)） |
-| @mention 指定 | 有目標 userId | 查 USERS 資料庫取得對應 userId 的記錄 |
-| 名字指定 | `@名字` 沒帶 userId（LINE 電腦版的 mention），或 @mention 的 userId 查不到 USERS 記錄 | 用 `@` 後面的文字查 People List 比對 |
+| 自己報名 | 無 mention | 用發話者的 userId 查 `members` |
+| @mention 指定 | 有目標 userId | 用目標 userId 查 `members` |
+| 名字指定 | `@名字` 沒帶 userId（LINE 電腦版的 mention），或 @mention 的 userId 不在 `members` | 用 `@` 後面的文字比對 `members.name` |
 
-「自己報名」「@mention 指定」這兩種情境查到 USERS 記錄後，顯示名稱不是直接用 `customName`：會**優先**用該 user 的 `registeredPersonPageId` 去查 People DB，若查得到就用 People DB 上的 `person.name`；只有查不到對應的 People 記錄（例如自動建立人員頁面前就存在、`Registered name` 空著的舊使用者，或建立時遇到同名而跳過的人）時，才 fallback 用 USERS 資料庫的 `customName`（見 `src/commands/registration/target-resolver.ts`）。新使用者會自動連到一個以當下 LINE 名稱命名的 People 頁面（見 `docs/notion/databases.md` USERS 小節），該頁面 `Name` 不隨 LINE 改名同步，所以這些人報名時顯示的是建立當下的名稱，直到管理員修改。
+顯示名稱是名冊名（`name`），空著才用 LINE 顯示名稱。季租身分和請假用名冊名去 Notion 人員清單找同名頁面比對，名冊名空著的人一律當零打（[members.md](members.md#季租身分和請假暫時的做法)）。
 
-「名字指定」用 `findByName` 以 People `Name` 精確比對、取第一筆。沒有 `@` 的純文字（例如 `@Dobby +1 名字`）不會走到這裡，會直接回「指令格式錯誤：指定對象需使用 @Name」。因為新使用者都會自動建立 People 頁面，現在用他們建立當下的 LINE 名稱也能被名字指定找到，他們不在任何季度的 `報名人`，所以會以零打身分處理；但使用者之後在 LINE 改名，mention 帶出的新名字就對不上 People `Name`（不同步）。人員清單若有同名頁面，取到哪一筆不保證——被 @ 的人不在 USERS、而名字剛好跟別人的頁面相同時，會報到那個人名下。
+「名字指定」是 `name` 精確比對。沒有 `@` 的純文字（例如 `@Dobby +1 名字`）不會走到這裡，會直接回「指令格式錯誤：指定對象需使用 @Name」。在群組發過言的人都有名冊名（撞名或查不到顯示名稱除外），所以用他建立當下的 LINE 名稱也能指定到；之後他在 LINE 改名，mention 帶出的新名字不會對到 `name`。
 
 管理員才能代他人操作（非管理員發出代他人指令會被拒絕）。`handleRegistration`／`handleLeave` 檢查順序是先判斷 `target.parseError`（指定對象語法錯誤，例如漏了 `@`）、再判斷是否為管理員：語法錯誤跟權限無關，優先回報，避免一般成員打錯 `@Name` 語法時被誤導以為是權限問題（收到「你不是管理員」而非「指令格式錯誤：指定對象需使用 @Name」）。
 
@@ -281,8 +274,8 @@ outcome 行不是「每個事件恰好一行」，例外有這些：
 | `requestedDelta`（報名）／`isCancel`（請假）、`isAdmin` | 全部（`event-not-found` 除外） | handler 參數 |
 | `date`、`seasonName` | `target-not-found` 起 | `getNextSaturday()`、`getSeasonNameForDate()`；`parse-error`、`not-admin` 在這之前就 return |
 | `targetRequest` | 只有 `target-not-found` | 指令要找誰：`self`／`mention`／`name`（`describeTargetRequest()`） |
-| `resolvedVia` | `season-not-found` 起 | `resolveTarget` 怎麼找到對象：`self`、`mention`、`mention-name-fallback`（mention 的 userId 不在 USERS，改用姓名查 People）、`name`（電腦版 mention 或 `@名字`） |
-| `isSelfSeasonMember` | 報名鎖內 | 對象的 People 頁在不在該季 `報名人`；沒有 People 頁（`personPageId` 空字串）時為 false。請假不記：過了 `not-season-member` 那關就恆為 true |
+| `resolvedVia` | `season-not-found` 起 | `resolveTarget` 怎麼找到對象：`self`、`mention`、`mention-name-fallback`（mention 的 userId 不在 `members`，改用名冊名查）、`name`（電腦版 mention 或 `@名字`） |
+| `isSelfSeasonMember` | 報名鎖內 | 對象的人員清單頁面在不在該季 `報名人`；沒有頁面（`personPageId` 空字串）時為 false。請假不記：過了 `not-season-member` 那關就恆為 true |
 | `courts`、`totalSlots`（報名）／`totalSlotsBefore`（請假）、`guestCountBefore`（報名）／`guestCount`、`absenteeCountBefore`（請假） | 鎖內 | `getEventOccupancy()`，寫入**前**的數字 |
 | `guestCountAfter` | `added`／`removed` | `updatedGuests.length` |
 | `cappedAt` | 只有被截到剩餘名額的 `added` | `CapacityResult.cappedAt`（其他情況是 undefined，不會輸出） |

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { MessageEvent } from '@line/bot-sdk';
 import { handleMessage } from '../message-handler.js';
-import { findByUserId } from '../../services/notion/users-repository.js';
+import { findByLineUserId } from '../../services/db/member-repository.js';
 import * as calendarRepo from '../../services/notion/calendar-repository.js';
 import * as seasonRepo from '../../services/notion/season-repository.js';
 import { resolveTarget } from '../../commands/registration/target-resolver.js';
@@ -10,9 +10,9 @@ import { getCurrentSeasonName } from '../../utils/date-utils.js';
 // Drives handleMessage end to end with the REAL entry gate and REAL withMutex (neither
 // is mocked here), to check the first-come-first-served guarantee from ADR 0018: the
 // order messages arrive in, not the order their pre-lock lookups finish, decides who
-// writes first. Notion access is mocked at the repository level, as in
+// writes first. Database and Notion access are mocked at the repository level, as in
 // registration-concurrency.test.ts.
-vi.mock('../../services/notion/users-repository.js');
+vi.mock('../../services/db/member-repository.js');
 vi.mock('../../services/notion/calendar-repository.js');
 vi.mock('../../services/notion/season-repository.js');
 vi.mock('../../services/notion/people-repository.js');
@@ -23,7 +23,7 @@ vi.mock('../../utils/logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-// 1:1 chat, so handleMessage skips trackUser and only the USERS lookup stands before routing.
+// 1:1 chat, so handleMessage skips trackUser and only the member lookup stands before routing.
 function textEvent(userId: string, text: string): MessageEvent {
   return {
     type: 'message',
@@ -60,7 +60,7 @@ beforeEach(() => {
 });
 
 describe('message ordering (real entry gate + real withMutex)', () => {
-  it('writes the earlier +1 first even when its USERS lookup finishes after a later +1', async () => {
+  it('writes the earlier +1 first even when its member lookup finishes after a later +1', async () => {
     let guests: string[] = [];
     vi.mocked(calendarRepo.findByDate).mockImplementation(async (date: string) => ({
       pageId: 'evt-1',
@@ -75,7 +75,7 @@ describe('message ordering (real entry gate + real withMutex)', () => {
     });
 
     const aliceLookup = deferred();
-    vi.mocked(findByUserId).mockImplementation(async (userId: string) => {
+    vi.mocked(findByLineUserId).mockImplementation(async (userId: string) => {
       if (userId === 'user-alice') await aliceLookup.promise;
       return null;
     });
@@ -83,11 +83,11 @@ describe('message ordering (real entry gate + real withMutex)', () => {
     const a = handleMessage(textEvent('user-alice', '@Dobby +1'));
     const b = handleMessage(textEvent('user-bob', '@Dobby +1'));
 
-    // Let Bob's lookups finish and reach the gate while Alice's USERS lookup is still out.
+    // Let Bob's lookups finish and reach the gate while Alice's member lookup is still out.
     for (let i = 0; i < 50; i++) await Promise.resolve();
     // Bob's lookups are done, so he is genuinely held at the gate, not just slow.
-    expect(resolveTarget).toHaveBeenCalledWith(expect.anything(), 'user-bob', null);
-    expect(resolveTarget).not.toHaveBeenCalledWith(expect.anything(), 'user-alice', expect.anything());
+    expect(resolveTarget).toHaveBeenCalledWith(expect.anything(), 'user-bob');
+    expect(resolveTarget).not.toHaveBeenCalledWith(expect.anything(), 'user-alice');
     expect(calendarRepo.updateGuests).not.toHaveBeenCalled();
 
     aliceLookup.resolve();
@@ -117,7 +117,7 @@ describe('message ordering (real entry gate + real withMutex)', () => {
     });
 
     const aliceLookup = deferred();
-    vi.mocked(findByUserId).mockImplementation(async (userId: string) => {
+    vi.mocked(findByLineUserId).mockImplementation(async (userId: string) => {
       if (userId === 'user-alice') await aliceLookup.promise;
       return null;
     });
@@ -126,7 +126,7 @@ describe('message ordering (real entry gate + real withMutex)', () => {
     const b = handleMessage(textEvent('user-bob', '@Dobby +1'));
 
     for (let i = 0; i < 50; i++) await Promise.resolve();
-    expect(resolveTarget).toHaveBeenCalledWith(expect.anything(), 'user-bob', null);
+    expect(resolveTarget).toHaveBeenCalledWith(expect.anything(), 'user-bob');
     expect(writes).toEqual([]);
 
     aliceLookup.resolve();

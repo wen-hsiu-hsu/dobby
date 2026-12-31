@@ -7,7 +7,7 @@ import { recentAiReplyIds } from '../services/ai/limits.js';
 import { maybeInterject, respondToSummon } from '../services/ai/responder.js';
 import { isSummon } from '../services/ai/trigger.js';
 import { replyMessage } from '../services/line/reply-service.js';
-import { findByUserId } from '../services/notion/users-repository.js';
+import { findByLineUserId } from '../services/db/member-repository.js';
 import { trackUser } from '../services/user-management.js';
 import { withEntryTicket } from '../services/entry-gate.js';
 import { CommandType, type ParsedCommand } from '../types/commands.js';
@@ -41,7 +41,7 @@ export async function handleMessage(event: MessageEvent): Promise<void> {
     return;
   }
 
-  // Info-level summary written before any branch (including the USERS lookup
+  // Info-level summary written before any branch (including the member lookup
   // failure below), so /logs can tell commands from chat without the
   // debug-only 'Routing command' lines. Must never carry
   // the message text or userId (ADR 0005). routes/logs.ts matches this
@@ -54,7 +54,7 @@ export async function handleMessage(event: MessageEvent): Promise<void> {
     'Message classified',
   );
 
-  // Ticket taken here, before the USERS lookup below: arrival order, not lookup-finish
+  // Ticket taken here, before the member lookup below: arrival order, not lookup-finish
   // order, decides who joins the date lock's queue first (ADR 0018). Same key as
   // withFreshCalendarEvent's lock.
   if (command && ORDERED_COMMANDS.has(command.type)) {
@@ -75,17 +75,16 @@ async function handleClassified(
   const groupId = event.source.type === 'group' ? event.source.groupId : undefined;
   const multiChatId = event.source.type === 'room' ? event.source.roomId : undefined;
 
-  // Lazy-load admin status from USERS DB (result reused below: tracking takes its pageId,
-  // registration/leave reuse it as the actor's record)
-  let notionUser;
+  // Admin status; also the sender's name for the AI window below
+  let member;
   try {
-    notionUser = await findByUserId(userId);
+    member = await findByLineUserId(userId);
   } catch (err) {
     logger.error({ err }, 'Message handler error');
     await replyMessage(event.replyToken, [{ type: 'text', text: '系統錯誤，請稍後再試' }]);
     return;
   }
-  const isAdmin = notionUser?.isAdmin ?? false;
+  const isAdmin = member?.isAdmin ?? false;
   logger.debug({ userId, text, isAdmin, sourceType: event.source.type }, 'handleMessage');
 
   const isAiGroup = env.AI_ENABLED && groupId !== undefined && env.AI_GROUP_IDS.includes(groupId);
@@ -93,15 +92,15 @@ async function handleClassified(
   const runsCommand = command !== null && !(isAiGroup && command.type === CommandType.UNKNOWN);
 
   if (event.source.type === 'group' || event.source.type === 'room') {
-    const tracking = trackUser(userId, { groupId, multiChatId }, notionUser);
-    // Commands like +1 need the USERS record that tracking creates for a brand-new
+    const tracking = trackUser(userId, { groupId, multiChatId });
+    // Commands like +1 need the member row that tracking creates for a brand-new
     // user; left fire-and-forget, their first command always loses the race.
-    if (!notionUser && runsCommand) await tracking;
+    if (!member && runsCommand) await tracking;
   }
 
   if (runsCommand) {
     logger.debug({ command, isAdmin }, 'Routing command');
-    await routeCommand(command, event as any, isAdmin, notionUser);
+    await routeCommand(command, event as any, isAdmin);
     return;
   }
 
@@ -112,7 +111,7 @@ async function handleClassified(
     addToWindow(groupId, {
       messageId: event.message.id,
       at: event.timestamp,
-      name: notionUser?.customName ?? '',
+      name: member?.lineDisplayName ?? '',
       // Only an UNKNOWN command gets this far.
       text: command ? text.replace(/^@Dobby\s*/, '') : text,
       isDobby: false,

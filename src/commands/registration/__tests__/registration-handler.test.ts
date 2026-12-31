@@ -259,14 +259,13 @@ describe('handleRegistration', () => {
     expect(replyText()).toBe('找不到您的帳號，請先向管理員登記');
   });
 
-  it('passes the actor snapshot to resolveTarget and looks up the season without waiting for it', async () => {
+  it('looks up the season without waiting for the target lookup', async () => {
     let finishResolve!: (v: NonNullable<Awaited<ReturnType<typeof resolveTarget>>>) => void;
     vi.mocked(resolveTarget).mockReturnValue(new Promise((r) => { finishResolve = r; }));
-    const actorUser = { userId: 'user-alice' } as any;
 
-    const handling = handleRegistration(makeEvent('@Dobby +1'), 1, false, actorUser);
+    const handling = handleRegistration(makeEvent('@Dobby +1'), 1, false);
     await Promise.resolve();
-    expect(resolveTarget).toHaveBeenCalledWith(expect.objectContaining({ isSelf: true }), 'user-alice', actorUser);
+    expect(resolveTarget).toHaveBeenCalledWith(expect.objectContaining({ isSelf: true }), 'user-alice');
     expect(seasonRepo.findByNameCached).toHaveBeenCalled();
 
     finishResolve({ personPageId: 'person-1', displayName: 'Alice', resolvedVia: 'self' });

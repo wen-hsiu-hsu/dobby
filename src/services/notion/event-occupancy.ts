@@ -2,7 +2,7 @@ import * as calendarRepo from './calendar-repository.js';
 import * as seasonRepo from './season-repository.js';
 import { calculateTotalSlots, resolveCourts } from '../../commands/registration/capacity-calculator.js';
 import { getSeasonNameForDate } from '../../utils/date-utils.js';
-import type { CalendarEvent, SeasonRecord } from '../../types/notion-models.js';
+import type { CalendarEvent, SeasonRecord } from '../../types/models.js';
 import { logger } from '../../utils/logger.js';
 
 export interface EventOccupancy {

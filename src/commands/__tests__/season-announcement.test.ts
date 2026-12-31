@@ -6,17 +6,17 @@ import { parseMarkdown } from '../../services/markdown.js';
 import * as seasonRepo from '../../services/notion/season-repository.js';
 import * as peopleRepo from '../../services/notion/people-repository.js';
 import * as calendarRepo from '../../services/notion/calendar-repository.js';
-import * as usersRepo from '../../services/notion/users-repository.js';
+import * as memberRepo from '../../services/db/member-repository.js';
 import { replyMessage } from '../../services/line/reply-service.js';
 import { replyText } from '../../test-utils/reply-text.js';
-import type { SeasonRecord } from '../../types/notion-models.js';
+import type { SeasonRecord } from '../../types/models.js';
 
 vi.mock('../../services/db/announcement-repository.js');
 vi.mock('../../services/db/payment-method-repository.js');
 vi.mock('../../services/notion/season-repository.js');
 vi.mock('../../services/notion/people-repository.js');
 vi.mock('../../services/notion/calendar-repository.js');
-vi.mock('../../services/notion/users-repository.js');
+vi.mock('../../services/db/member-repository.js');
 vi.mock('../../services/line/reply-service.js');
 
 const DIVIDER = '————————';
@@ -148,12 +148,17 @@ beforeEach(() => {
     { pageId: 'cal-1', date: '2026-04-04T20:00:00.000+08:00', absentees: [], guests: [], isPaused: false, courts: null },
   ]);
 
-  vi.mocked(usersRepo.findAll).mockResolvedValue([
-    { pageId: 'user-1', userId: 'u1', customName: 'Alice', registeredPersonPageId: 'person-1', isAdmin: false, messageCount: 0, groups: [], multiChats: [] },
-    { pageId: 'user-2', userId: 'u2', customName: 'Bob', registeredPersonPageId: 'person-2', isAdmin: false, messageCount: 0, groups: [], multiChats: [] },
-    { pageId: 'user-3', userId: 'u3', customName: 'Carol', registeredPersonPageId: 'person-3', isAdmin: false, messageCount: 0, groups: [], multiChats: [] },
-    // person-4 (refunded, previous-season-only) has no USERS record — must fall back to People List name.
-  ]);
+  // 名冊名對到 People 的姓名，@ 的是 LINE 顯示名稱。person-4（只在上一季、退費）沒有連 LINE 帳號。
+  vi.mocked(memberRepo.findAccounts).mockResolvedValue(
+    ['Alice', 'Bob', 'Carol'].map((lineDisplayName, i) => ({
+      id: i + 1,
+      lineUserId: `u${i + 1}`,
+      name: `姓名-person-${i + 1}`,
+      lineDisplayName,
+      isAdmin: false,
+      lineGroups: [],
+    })),
+  );
 
   vi.mocked(peopleRepo.findMembersOfSeasons).mockImplementation(async (seasons) =>
     [...new Set(seasons.flatMap((s) => s.members))].map((id) => ({

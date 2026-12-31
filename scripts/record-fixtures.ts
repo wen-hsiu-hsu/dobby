@@ -30,7 +30,6 @@ const DBS = {
   calendar: process.env['NOTION_DB_CALENDAR'],
   season: process.env['NOTION_DB_SEASON'],
   people: process.env['NOTION_DB_PEOPLE'],
-  users: process.env['NOTION_DB_USERS'],
 };
 
 for (const [name, id] of Object.entries(DBS)) {

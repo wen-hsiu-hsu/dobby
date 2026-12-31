@@ -1,10 +1,15 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { createTestBot, replyText } from '../test-utils/index.js';
-import { notionPost } from '../services/notion/notion-fetch.js';
+import { lineClient } from '../config/line.js';
+import { ALICE, BOB, seedMembers, useTestDatabase } from '../test-utils/database.js';
+import { query } from '../services/db/pool.js';
 
 vi.mock('../services/notion/notion-fetch.js');
 vi.mock('../config/line.js');
 vi.mock('../services/mutex.js');
+
+useTestDatabase();
+beforeEach(() => seedMembers(ALICE, BOB));
 
 describe('Registration flow', () => {
   afterEach(() => {
@@ -22,14 +27,6 @@ describe('Registration flow', () => {
     expect(msg.type).toBe('flex');
     // Notion PATCH should have been called once to update guests
     expect(bot.notionPatchSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it.each(['@Dobby +1', '@Dobby 假'])('%s 只查一次 USERS（沿用 message-handler 查到的資料）', async (text) => {
-    const bot = createTestBot();
-    await bot.run(text, { userId: 'user-alice' });
-
-    const usersQueries = vi.mocked(notionPost).mock.calls.filter(([path]) => path.includes('test-db-users'));
-    expect(usersQueries).toHaveLength(1);
   });
 
   it('@Dobby +1 → 找不到活動（calendar empty）', async () => {
@@ -51,7 +48,7 @@ describe('Registration flow', () => {
   });
 
   it('@Dobby +1 → 找不到帳號（user not registered）', async () => {
-    const bot = createTestBot({ users: { results: [] } });
+    const bot = createTestBot();
     const messages = await bot.run('@Dobby +1', { userId: 'unknown-user' });
 
     const msg = messages[0] as any;
@@ -149,25 +146,8 @@ describe('Registration flow', () => {
   });
 
   it('@Dobby @Bob +1 → 管理員可代他人報名', async () => {
-    const bot = createTestBot({
-      users: {
-        results: [
-          {
-            id: 'user-page-admin',
-            object: 'page',
-            properties: {
-              user_id: { type: 'title', title: [{ plain_text: 'user-boss' }] },
-              'Custom Name': { type: 'rich_text', rich_text: [] },
-              'Registered name': { type: 'relation', relation: [], has_more: false },
-              is_admin: { type: 'checkbox', checkbox: true },
-              message_counts: { type: 'number', number: 0 },
-              groups: { type: 'multi_select', multi_select: [] },
-              'multi-chat': { type: 'multi_select', multi_select: [] },
-            },
-          },
-        ],
-      },
-    });
+    await seedMembers({ lineUserId: 'user-boss', isAdmin: true });
+    const bot = createTestBot();
 
     const messages = await bot.run('@Dobby @Bob +1', { userId: 'user-boss' });
 
@@ -176,28 +156,31 @@ describe('Registration flow', () => {
     expect(bot.notionPatchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('群組裡沒看過的帳號第一次發言就 +1：先建成員再報名，用他的 LINE 名稱', async () => {
+    const bot = createTestBot();
+    vi.mocked(lineClient.getGroupMemberProfile).mockResolvedValue({ userId: 'user-new', displayName: '新朋友' });
+
+    const messages = await bot.run('@Dobby +1', { userId: 'user-new', groupId: 'group-1' });
+
+    expect(replyText(messages[0]!)).toContain('1. 新朋友\n');
+    expect(await query('SELECT name, line_groups, message_count FROM members WHERE line_user_id = $1', ['user-new'])).toEqual([
+      { name: '新朋友', line_groups: ['group-1'], message_count: 1 },
+    ]);
+  });
+
+  it('管理員代報名冊上的季租成員（沒連 LINE 帳號）→ 寫「名字的朋友」', async () => {
+    await seedMembers({ lineUserId: 'user-boss', isAdmin: true });
+    const bot = createTestBot();
+
+    const messages = await bot.run('@Dobby @Bob +1', { userId: 'user-boss' });
+
+    expect(replyText(messages[0]!)).toContain('Bob的朋友');
+  });
+
   it('@Dobby 假 → 拒絕非 season member', async () => {
-    // Bob (person-2) is in season members in default fixture too —
-    // use a user NOT mapped to any season person
-    const bot = createTestBot({
-      users: {
-        results: [
-          {
-            id: 'user-page-guest',
-            object: 'page',
-            properties: {
-              user_id: { type: 'title', title: [{ plain_text: 'user-guest' }] },
-              'Custom Name': { type: 'rich_text', rich_text: [{ plain_text: 'Guest' }] },
-              'Registered name': { type: 'relation', relation: [], has_more: false },
-              is_admin: { type: 'checkbox', checkbox: false },
-              message_counts: { type: 'number', number: 0 },
-              groups: { type: 'multi_select', multi_select: [] },
-              'multi-chat': { type: 'multi_select', multi_select: [] },
-            },
-          },
-        ],
-      },
-    });
+    // 沒有名冊名的帳號不在任何季租名單上
+    await seedMembers({ lineUserId: 'user-guest', lineDisplayName: 'Guest' });
+    const bot = createTestBot();
 
     const messages = await bot.run('@Dobby 假', { userId: 'user-guest' });
 

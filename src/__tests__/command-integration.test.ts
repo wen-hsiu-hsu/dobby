@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createTestBot } from '../test-utils/index.js';
-import { seedAnnouncements, useTestDatabase } from '../test-utils/database.js';
+import { ALICE, BOB, seedAnnouncements, seedMembers, useTestDatabase } from '../test-utils/database.js';
 
 vi.mock('../services/notion/notion-fetch.js');
 vi.mock('../config/line.js');
 vi.mock('../services/mutex.js');
 
 useTestDatabase();
+beforeEach(() => seedMembers(ALICE, BOB));
 
 describe('Command routing integration', () => {
   afterEach(() => {
@@ -35,25 +36,8 @@ describe('Command routing integration', () => {
   });
 
   it('@Dobby command（管理員）→ 包含管理員限定指令', async () => {
-    const bot = createTestBot({
-      users: {
-        results: [
-          {
-            id: 'admin-page',
-            object: 'page',
-            properties: {
-              user_id: { type: 'title', title: [{ plain_text: 'admin-user' }] },
-              'Custom Name': { type: 'rich_text', rich_text: [] },
-              'Registered name': { type: 'relation', relation: [], has_more: false },
-              is_admin: { type: 'checkbox', checkbox: true },
-              message_counts: { type: 'number', number: 0 },
-              groups: { type: 'multi_select', multi_select: [] },
-              'multi-chat': { type: 'multi_select', multi_select: [] },
-            },
-          },
-        ],
-      },
-    });
+    await seedMembers({ lineUserId: 'admin-user', isAdmin: true });
+    const bot = createTestBot();
     const messages = await bot.run('@Dobby command', { userId: 'admin-user' });
 
     const text = JSON.stringify(messages[0]);

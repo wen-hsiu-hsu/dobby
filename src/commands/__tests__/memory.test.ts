@@ -3,37 +3,26 @@ import { env } from '../../config/env.js';
 import { addMemory, listMemories, MAX_MEMORIES, resetMemories } from '../../services/ai/memory.js';
 import { callAi } from '../../services/ai/workers-ai-client.js';
 import { createTestBot, replyText } from '../../test-utils/index.js';
+import { ALICE, BOB, seedMembers, useTestDatabase } from '../../test-utils/database.js';
+import { query } from '../../services/db/pool.js';
 
 vi.mock('../../services/notion/notion-fetch.js');
 vi.mock('../../config/line.js');
 vi.mock('../../services/mutex.js');
 vi.mock('../../services/ai/workers-ai-client.js');
 
+useTestDatabase();
+beforeEach(() => seedMembers(ALICE, BOB));
+
 const GROUP = 'group-ai';
 const dm = { userId: 'user-alice' };
 const NOW = Date.parse('2026-12-28T10:00:00+08:00');
 
-function users(isAdmin: boolean) {
-  return {
-    results: [
-      {
-        id: 'user-page-1',
-        object: 'page',
-        properties: {
-          user_id: { type: 'title', title: [{ plain_text: 'user-alice' }] },
-          'Custom Name': { type: 'rich_text', rich_text: [{ plain_text: '阿明' }] },
-          'Registered name': { type: 'relation', relation: [{ id: 'person-1' }], has_more: false },
-          is_admin: { type: 'checkbox', checkbox: isAdmin },
-          message_counts: { type: 'number', number: 0 },
-          groups: { type: 'multi_select', multi_select: [] },
-          'multi-chat': { type: 'multi_select', multi_select: [] },
-        },
-      },
-    ],
-  };
-}
+const setAlice = (isAdmin: boolean) =>
+  query('UPDATE members SET line_display_name = $1, is_admin = $2 WHERE line_user_id = $3', ['阿明', isAdmin, 'user-alice']);
+beforeEach(() => setAlice(true));
 
-const admin = () => createTestBot({ users: users(true) });
+const admin = () => createTestBot();
 const say = async (text: string, user: { userId: string; groupId?: string } = dm) =>
   (await admin().run(text, user)).map(replyText);
 
@@ -109,7 +98,8 @@ describe('@Dobby 忘記', () => {
 
 describe('who and where', () => {
   it('refuses a non-admin', async () => {
-    const replies = await createTestBot({ users: users(false) }).run('@Dobby 記住 偷偷記', dm);
+    await setAlice(false);
+    const replies = await createTestBot().run('@Dobby 記住 偷偷記', dm);
 
     expect(replies.map(replyText)).toEqual(['此指令僅限管理員使用']);
     expect(listMemories(GROUP)).toEqual([]);
