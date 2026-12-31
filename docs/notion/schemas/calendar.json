@@ -40,7 +40,7 @@
     },
     "場地數": {
       "type": "number",
-      "description": "本週場地數，優先於當季（季租承租紀錄）預設場地數；留空則使用當季預設。只接受正整數，0／負數／小數視為未填並記 warn log（本週不打請用 類型=打球暫停）。讀取與 fallback 見 `calendar-repository.ts` 的 `pageToEvent()` 與 `capacity-calculator.ts` 的 `resolveCourts()`；與季預設不同時，週報／`next` 的場地行會標示「（本週調整）」",
+      "description": "本週場地數，優先於當季（季租承租紀錄）預設場地數；留空則使用當季預設。只接受正整數，0／負數／小數視為未填（本週不打請用 類型=打球暫停）。bot 只在報名／請假的寫入路徑讀這欄（`calendar-repository.ts` 的 `readCourts()`）；週報、`next` 改讀 Postgres 的 `activities.courts`",
       "config": {
         "format": "number"
       }

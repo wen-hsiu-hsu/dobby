@@ -33,7 +33,7 @@ bot 已不讀寫這個資料庫：LINE 帳號和名冊在 Postgres 的 `members`
 
 | 欄位 | 用途 |
 |------|------|
-| `Name` | 球員姓名。匯入成 `members.name`，bot 靠兩邊同名對季租身分 |
+| `Name` | 球員姓名。匯入成 `members.name`。季租身分改看 Postgres 的 `season_members`；bot 只在寫請假時用同名找這個人的 Notion 頁面（P6 前的暫時做法） |
 | `報名季度` | Relation，季租承租紀錄 `報名人` 的反向欄位。bot 不讀 |
 | `📅 行事曆` | Relation，行事曆 `請假人` 的反向欄位。bot 不讀 |
 | `結清` | formula，`未繳季租` 是空的就是 true。管理員首頁的「未繳費名單」用它篩選。bot 不讀，`owe` 查 Postgres（[commands.md](../commands.md#查看欠費名單)） |
