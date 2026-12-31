@@ -7,7 +7,7 @@ import { logger } from '../../utils/logger.js';
 import { buildStatusCardAltText, buildStatusCardBubble, type StatusCardParams } from './flex-status-card.js';
 import { logOutcome } from './outcome-log.js';
 
-const TIMEOUT_REPLY = '處理時間較長，這次操作可能已經完成，請勿重複操作。稍後可輸入「@Dobby next」查看目前名單。';
+const TIMEOUT_REPLY = '系統忙碌，這次操作沒有處理，請再傳一次。';
 
 const WRITE_BUDGET_MS = 10_000;
 

@@ -112,7 +112,7 @@ Registration Parser
 
 每筆操作有 10 秒預算（`write-activity.ts` 的 `WRITE_BUDGET_MS`），從開始排隊（含下面的閘門）起算。超過時資料庫取消這個 transaction，**什麼都沒寫入**，記 warn `… timed out; nothing written`。
 
-逾時回覆沿用舊文字：「處理時間較長，這次操作可能已經完成，請勿重複操作。稍後可輸入「@Dobby next」查看目前名單。」
+逾時回覆是「系統忙碌，這次操作沒有處理，請再傳一次。」：結果確定是沒寫入，重送不會重複報名。
 
 從 log 看鎖競爭：同一個 reqId 裡，`鎖定活動並修改名單` 這個目的的 `FOR UPDATE` 那句的 `durationMs` 就是等鎖時間，加上 `Entry gate passed` 的 `gateWaitMs`。
 

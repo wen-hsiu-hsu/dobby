@@ -93,7 +93,7 @@ describe('writeActivity', () => {
     expect(Date.now() - startedAt).toBeGreaterThanOrEqual(9_900);
     expect(replyMessage).toHaveBeenCalledTimes(1);
     expect(replyMessage).toHaveBeenCalledWith('token', [
-      { type: 'text', text: '處理時間較長，這次操作可能已經完成，請勿重複操作。稍後可輸入「@Dobby next」查看目前名單。' },
+      { type: 'text', text: '系統忙碌，這次操作沒有處理，請再傳一次。' },
     ]);
     expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ err: expect.any(Error) }), 'ctx timed out; nothing written');
 
