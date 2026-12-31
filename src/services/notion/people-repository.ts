@@ -94,12 +94,3 @@ export async function findByName(name: string): Promise<PersonRecord | null> {
     return pageToRecord(response.results[0] as PageObjectResponse);
   });
 }
-
-export async function findAllUnpaid(): Promise<PersonRecord[]> {
-  return withPurpose('查詢所有未結清費用的成員', async () => {
-    const response = await notionPost(`/databases/${env.NOTION_DB_PEOPLE}/query`, {
-      filter: { property: '結清', formula: { checkbox: { equals: false } } },
-    }) as any;
-    return response.results.map((r: unknown) => pageToRecord(r as PageObjectResponse));
-  });
-}
