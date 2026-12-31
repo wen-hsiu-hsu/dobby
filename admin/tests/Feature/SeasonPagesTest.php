@@ -108,6 +108,22 @@ class SeasonPagesTest extends TestCase
         $this->assertDatabaseHas('seasons', ['id' => $season->id, 'name' => '2027-Q4']);
     }
 
+    public function test_an_imported_season_with_a_nonstandard_name_opens_and_saves_with_its_name_locked(): void
+    {
+        // 正式資料有一季叫 2023-Q4-2（同一季的第二期），也可能有更舊的寫法
+        foreach (['2023-Q4-2', '2027Q2'] as $name) {
+            $season = $this->season($name);
+
+            Livewire::test(EditSeason::class, ['record' => $season->id])
+                ->assertFormFieldDisabled('name')
+                ->fillForm(['note' => '補一句'])
+                ->call('save')
+                ->assertHasNoFormErrors();
+
+            $this->assertDatabaseHas('seasons', ['id' => $season->id, 'name' => $name, 'note' => '補一句']);
+        }
+    }
+
     public function test_balance_and_refund_can_be_negative(): void
     {
         $season = $this->season('2027-Q1');

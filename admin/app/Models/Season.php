@@ -38,8 +38,11 @@ class Season extends Model
      */
     public function isInUse(): bool
     {
-        [$year, $quarter] = sscanf($this->getOriginal('name'), '%d-Q%d');
-        $start = CarbonImmutable::create($year, ($quarter - 1) * 3 + 1, 1);
+        // 匯入的舊名稱可能不是這個格式（正式資料有 2023-Q4-2），對不到日期，一律當成用過、不給改
+        if (! preg_match('/^(20\d{2})-Q([1-4])$/', $this->getOriginal('name'), $match)) {
+            return true;
+        }
+        $start = CarbonImmutable::create((int) $match[1], ((int) $match[2] - 1) * 3 + 1, 1);
 
         return $this->seasonMembers()->exists()
             || Transaction::query()->where('season_id', $this->id)->exists()

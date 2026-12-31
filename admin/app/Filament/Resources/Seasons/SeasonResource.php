@@ -40,8 +40,8 @@ class SeasonResource extends Resource
                     ->placeholder('2027-Q1')
                     ->required()
                     ->trim()
-                    // bot 和活動用活動日算出這個格式的名稱來找季度
-                    ->regex('/^20\d{2}-Q[1-4]$/')
+                    // bot 和活動用活動日算出這個格式的名稱來找季度。名稱鎖住時不檢查，匯入的舊名稱（2023-Q4-2）才存得了其他欄位
+                    ->regex(fn (?Season $record): ?string => $record?->isInUse() ? null : '/^20\d{2}-Q[1-4]$/')
                     ->validationMessages(['regex' => '格式是「20xx 年-Q季」，例如 2027-Q1。'])
                     ->unique()
                     ->disabled(fn (?Season $record): bool => $record?->isInUse() ?? false)
