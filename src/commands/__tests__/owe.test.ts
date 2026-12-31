@@ -41,10 +41,10 @@ describe('handleOwe (@Dobby 欠 / owe)', () => {
     const messages = await bot.run('@Dobby owe', { userId: 'user-alice' });
 
     expect(messages).toHaveLength(1);
-    expect(messages[0]).toMatchObject({ type: 'flex', altText: '未繳費名單：\n1. Alice\n2. Bob' });
+    expect(messages[0]).toMatchObject({ type: 'flex', altText: '未繳費名單：\n1. Bob\n2. Alice' });
     const bubble = (messages[0] as any).contents;
     expect(heroTitleOf(bubble)).toEqual({ badgeColor: BADGE_COLORS.orange, title: '未繳費名單', countLabel: '2 位' });
-    expect(listNamesOf(bubble)).toEqual(['Alice', 'Bob']);
+    expect(listNamesOf(bubble)).toEqual(['Bob', 'Alice']);
     expect(JSON.stringify(bubble.hero)).toContain(FLEX_ICONS.circleDollarSignDark);
     // 底部「付款資訊」按鈕送出的是付款指令（付款卡的觸發文字不能改）
     expect(JSON.stringify(bubble.body)).toContain('"text":"@Dobby 付款"');
@@ -60,8 +60,8 @@ describe('handleOwe (@Dobby 欠 / owe)', () => {
     expect(messages).toHaveLength(1);
     expect(messages[0]?.type).toBe('text');
     const text = (messages[0] as { text: string }).text;
-    expect(text.startsWith('未繳費名單：\n1. 成員1\n')).toBe(true);
-    expect(text.endsWith('70. 成員70')).toBe(true);
+    expect(text.startsWith('未繳費名單：\n1. 成員70\n')).toBe(true);
+    expect(text.endsWith('70. 成員1')).toBe(true);
   });
 
   it('replies with a system error message instead of throwing when the repository call fails', async () => {
