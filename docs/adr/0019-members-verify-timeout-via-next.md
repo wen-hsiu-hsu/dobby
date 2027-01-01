@@ -1,5 +1,7 @@
 # 報名／請假逾時後，成員用 `@Dobby next` 自己確認結果
 
+> 後續變更：見 [ADR 0028](0028-row-lock-replaces-mutex.md)（逾時的操作不再於背景繼續）
+
 2026-10-04 測試環境一次 Notion PATCH 卡了 43 秒，排在後面的 7 則報名／請假全部收到「處理時間較長，這次操作可能已經完成，請勿重複操作。如需確認，請洽管理員。」（經過見 `docs/performance-observations.md` 的 43 秒寫入那條）。資料沒錯，問題是使用者**沒有任何方法自己確認結果**：
 
 - replyToken 已經被逾時訊息用掉，bot 也不用 push 補發（`CLAUDE.md`）。

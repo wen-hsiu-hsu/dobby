@@ -100,7 +100,9 @@ altText 是改版前的完整純文字公告，截到 400 字。卡片超過 LIN
 ```
 所有成員都可以用，查看下次打球的完整資訊。回覆是跟每週打球資訊推播（`docs/schedulers.md`）**完全相同的 Flex 卡片**，由 `src/commands/weekly-status-message.ts` 的 `buildWeeklyStatusReply()` 共用產生（同一份卡片產生器 `registration/flex-status-card.ts`）—— `next` 只是手動查看目前狀態的方式，不是另一種摘要格式；也因為輸出完全一樣，`next` 可以在週報推播失敗（例如 `DOBBY_GROUP_IDS` 沒設或找不到活動）時，在群組手動補發同一份內容（見 [ADR 0011](adr/0011-weekly-status-flex-card.md)）。例外是打球暫停週：推播只送一句「下週停打」，`next` 回暫停卡（見 [schedulers.md](schedulers.md)）。卡片底部保留跟報名卡片相同的三顆按鈕（`+1 零打`／`−1 零打`／`請假`），一律作用在目前這一場活動、操作者自己身上，規則跟「報名指令」一節相同。
 
-`next` 不進鎖，Notion 寫入卡住時也查得到；代價是可能讀到還沒寫入的狀態。所以同一個活動日期還有報名／請假在排隊或執行中時（`pendingTaskCount`，`src/services/mutex.ts`），卡片後面會另附一則文字：「⏳ 還有 N 筆報名／請假正在處理，上面的名單可能還會變動，請稍後再查一次，不要重複操作。」卡片本身不變。報名／請假逾時的回覆會引導使用者用 `next` 確認結果，見 [ADR 0019](adr/0019-members-verify-timeout-via-next.md)。
+`next` 開放給所有成員的由來見 [ADR 0019](adr/0019-members-verify-timeout-via-next.md)。報名／請假的逾時回覆現在直接請使用者重送，不必先用 `next` 查（[ADR 0028](adr/0028-row-lock-replaces-mutex.md)）。
+
+`next` 不拿列鎖，報名／請假卡住時也查得到；代價是可能讀到還沒寫入的狀態。
 
 ---
 

@@ -97,24 +97,22 @@ flowchart LR
     U[LINE 群組] -- "@Dobby 指令／按鈕" --> L[LINE Platform]
     L -- webhook --> CF[Cloudflare Tunnel]
     CF --> A["Dobby<br/>Express + TypeScript<br/>(Docker on Raspberry Pi)"]
-    A -- repository --> N[(Notion<br/>記帳／報名資料)]
-    A -- repository --> D[(Postgres<br/>公告／付款方式)]
+    A -- repository --> D[(Postgres<br/>記帳／報名資料)]
     A -- "reply（Flex 卡片）" --> L
     GH[GitHub push] -- 自動部署 --> A
     P[GitHub Pages] -. 卡片圖片 .-> L
 ```
 
-- **Notion 當資料庫**：沿用團裡原本的記帳資料，所有讀寫都集中在 `src/services/notion/*-repository.ts`。公告和付款方式已經搬到 Postgres（`src/services/db/`），其餘陸續搬移中。
+- **Postgres 當資料庫**：資料從團裡原本記帳的 Notion 匯入，所有讀寫都集中在 `src/services/db/*-repository.ts`。
 - **自架部署**：跑在家裡的 Raspberry Pi 上，透過 Cloudflare Tunnel 對外，不用在路由器開 port；push 到 `main` 就自動部署。
 - **卡片圖片**放在 GitHub Pages，由 GitHub Actions 發布。
 
 ## 技術亮點
 
-- **防止同時報名搶名額**：報名、請假這類「讀取 → 計算 → 寫回」的操作都用 mutex 鎖住同一天的活動，兩個人同時按 +1 也不會超賣名額。
-- **配合 Notion API 的 rate limit**：Notion 每秒大約只能處理 3 個請求，批次操作之間會加延遲。
+- **防止同時報名搶名額**：報名、請假這類「讀取 → 計算 → 寫回」的操作在一個 transaction 裡鎖住同一天的活動列，兩個人同時按 +1 也不會超賣名額。
 - **只用 reply 不用 push**：LINE 免費方案的 push 訊息每月有額度，所以指令一律用 webhook 的 replyToken 回覆。
-- **好寫的測試**：用 `createTestBot` 一行就能模擬群組裡的訊息，斷言 Dobby 的回覆內容和 Notion 呼叫。
-- **可追查的事件紀錄**：內建 `/logs` 頁面，可以依 request 查看每次 Notion 呼叫的目的和耗時。
+- **好寫的測試**：用 `createTestBot` 一行就能模擬群組裡的訊息，斷言 Dobby 的回覆內容和資料庫裡的結果。
+- **可追查的事件紀錄**：內建 `/logs` 頁面，可以依 request 查看每次資料庫呼叫的目的和耗時。
 - **決策有紀錄**：重要的設計取捨都寫成 [ADR](docs/adr/)，被否決的提案也有[紀錄](docs/rejected-proposals.md)。
 
 ## 文件與開發

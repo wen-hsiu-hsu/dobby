@@ -1,6 +1,8 @@
 # 帳號和名冊合成一張 `members`
 
-> 後續變更：季租名單改看 Postgres 的 `season_members`，只剩請假用名冊名查人員清單（見 [members.md](../members.md#季租身分和請假暫時的做法)）
+> 後續變更：季租名單改看 Postgres 的 `season_members`，只剩請假用名冊名查人員清單（見 [members.md](../members.md#季租身分)）
+>
+> 後續變更：請假也寫 Postgres，不再查人員清單，見 [ADR 0028](0028-row-lock-replaces-mutex.md)
 
 Notion 上一個人分在兩個資料庫：USERS（LINE 帳號）和「人員清單」（名冊），靠 `Registered name` relation 連起來。遷到 Postgres 時合成一張 `members`：`line_user_id` 和 `name` 各自可空、不重複。欄位和行為見 [`../members.md`](../members.md)。取代 [ADR 0009](0009-actor-users-snapshot-non-null-only.md)。
 

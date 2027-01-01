@@ -3,13 +3,12 @@ import { logger } from '../utils/logger.js';
 
 // How long a ticket waits for the tickets ahead of it, counted from when it was taken.
 // Past this it enters anyway — the only way the gate lets order break. Kept short: the
-// wait happens before `withMutex`, so it's outside the mutex timeout but still eats into
-// the replyToken's ~1 minute lifetime.
+// wait counts against the caller's write deadline (commands/registration/write-activity.ts).
 const WAIT_CAP_MS = 5_000;
 
-// Same rule as mutex.ts's INFO_SUMMARY_KEY: only a bare ISO date key (no user identity)
-// may be logged at info; any other key format is logged at debug and without the key, so a
-// future `user-…` key can't leak a userId (ADR 0005).
+// Only a bare ISO date key (no user identity) may be logged at info; any other key format
+// is logged at debug and without the key, so a future `user-…` key can't leak a userId
+// (ADR 0005).
 const INFO_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 interface Ticket {
@@ -24,8 +23,7 @@ interface Ticket {
 }
 
 // Per key, the promise the next ticket waits on: resolves once every ticket taken so far
-// has entered or exited. Separate from mutex.ts's `queues` on purpose: this orders who
-// *calls* withMutex, the mutex orders who *runs* — see ADR 0018.
+// has entered or exited.
 const tails = new Map<string, Promise<void>>();
 const counters = new Map<string, number>();
 const storage = new AsyncLocalStorage<Ticket>();
@@ -68,13 +66,16 @@ export async function withEntryTicket<T>(key: string, lineTimestamp: number | un
 }
 
 /**
- * Waits until every earlier ticket has entered or exited, calls `enter` (which must
- * synchronously reach `withMutex`'s queue), then lets the next ticket through.
- * Without a ticket in context (tests, other callers) it just calls `enter`.
+ * Waits until every earlier ticket has entered or exited, then calls `enter`. `enter` calls
+ * `entered` once it is in (it holds the activity's row lock), which lets the next ticket
+ * through; if it settles without calling it, the next ticket goes then. Waiting for the
+ * lock, not just for the call, is what keeps the database from seeing two requests race
+ * for it (ADR 0028). Without a ticket in context (tests, other callers) it just calls
+ * `enter`.
  */
-export async function enterInOrder<T>(enter: () => Promise<T>): Promise<T> {
+export async function enterInOrder<T>(enter: (entered: () => void) => Promise<T>): Promise<T> {
   const ticket = storage.getStore();
-  if (!ticket) return enter();
+  if (!ticket) return enter(() => {});
 
   const timedOut = await ticket.turn;
   const keyIsSafe = INFO_KEY.test(ticket.key);
@@ -91,12 +92,11 @@ export async function enterInOrder<T>(enter: () => Promise<T>): Promise<T> {
   } else {
     logger[keyIsSafe ? 'info' : 'debug'](summary, 'Entry gate passed');
   }
-  // `enter()` reaches withMutex's `queues.set` before its first await, so the next
-  // ticket may go as soon as it returns. Releasing in a `finally` after awaiting it
-  // instead would hold the line for the whole mutation and serialize every request.
-  const pending = enter();
-  ticket.release();
-  return pending;
+  try {
+    return await enter(ticket.release);
+  } finally {
+    ticket.release();
+  }
 }
 
 function capped(prev: Promise<void>): Promise<boolean> {

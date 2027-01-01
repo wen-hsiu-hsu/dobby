@@ -19,8 +19,7 @@ const PAUSED_NOTE = '本週因故暫停，恢復後另行公告';
  *
  * 卡片組裝本身沿用報名／請假共用的 `buildStatusCardBubble`／`buildStatusCardAltText`
  * （`registration/flex-status-card.ts`），不重畫一份 hero／footer／徽章 JSON——這裡只負責
- * 把 `EventOccupancy` 換算成 `StatusCardParams`，跟 `event-status-message.ts` 的
- * `buildEventStatusReply()` 是同一種角色分工。
+ * 把 `EventOccupancy` 換算成 `StatusCardParams`。
  */
 export function buildWeeklyStatusReply(
   occupancy: EventOccupancy,

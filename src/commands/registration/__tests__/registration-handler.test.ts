@@ -1,67 +1,61 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { handleRegistration } from '../registration-handler.js';
-import * as calendarRepo from '../../../services/notion/calendar-repository.js';
 import * as seasonRepo from '../../../services/db/season-repository.js';
-import * as peopleRepo from '../../../services/notion/people-repository.js';
-import * as mutex from '../../../services/mutex.js';
 import { resolveTarget } from '../target-resolver.js';
 import { replyMessage } from '../../../services/line/reply-service.js';
 import { logger } from '../../../utils/logger.js';
-import { getCurrentSeasonName, getSeasonNameForDate, formatDate, getNextSaturday } from '../../../utils/date-utils.js';
+import { getSeasonNameForDate, formatDate, getNextSaturday } from '../../../utils/date-utils.js';
 import { replyText as sharedReplyText } from '../../../test-utils/index.js';
+import {
+  ALICE,
+  readRoster,
+  seedActivity,
+  seedMembers,
+  seedSeason,
+  useTestDatabase,
+  type ActivitySeed,
+} from '../../../test-utils/database.js';
 import { FLEX_ICONS } from '../../../config/flex-assets.js';
 import { BADGE_COLORS } from '../flex-status-card.js';
 import { cardHeroSummary, guestRows } from './card-nav.js';
 
-vi.mock('../../../services/notion/calendar-repository.js');
-vi.mock('../../../services/db/season-repository.js');
-vi.mock('../../../services/notion/people-repository.js');
-vi.mock('../target-resolver.js');
+// 真的實作，包一層讓單一測試能讓查詢失敗或卡住
+vi.mock('../../../services/db/season-repository.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../services/db/season-repository.js')>();
+  return { ...actual, findByName: vi.fn(actual.findByName) };
+});
+vi.mock('../target-resolver.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../target-resolver.js')>();
+  return { ...actual, resolveTarget: vi.fn(actual.resolveTarget) };
+});
 vi.mock('../../../services/line/reply-service.js');
-vi.mock('../../../services/mutex.js');
 vi.mock('../../../utils/logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-function makeEvent(text: string, mentionees: any[] = []) {
+useTestDatabase();
+
+function makeEvent(text: string, mentionees: any[] = [], userId = 'user-alice') {
   return {
     replyToken: 'token',
     message: { text, mention: { mentionees } },
-    source: { userId: 'user-alice' },
+    source: { userId },
   };
 }
 
-/** 季租成員只看 memberId。 */
-const seasonMembers = (...ids: number[]) => ids.map((memberId) => ({ memberId, name: `M${memberId}`, lineName: null }));
+const eventDate = () => formatDate(getNextSaturday());
+const writtenGuests = async (date = eventDate()) => (await readRoster(date)).guests;
+/** 序號 1 到 `count` 的零打列。 */
+const rowsOf = (who: string, count: number): Array<[string, number]> =>
+  Array.from({ length: count }, (_, i) => [who, i + 1]);
 
-function baseSeason(overrides: Partial<Awaited<ReturnType<typeof seasonRepo.findByName>>> = {}) {
-  return {
-    id: 1,
-    name: getCurrentSeasonName(),
-    members: seasonMembers(1),
-    courts: 2,
-    guestFee: 200,
-    location: '',
-    weekCounts: 0,
-    courtPricePerHour: 450,
-    actualFeePerPerson: null,
-    refundPerPerson: null,
-    balance: null,
-    totalPrice: 0,
-    ...overrides,
-  } as any;
-}
+type WeekSeed = Partial<ActivitySeed> & { seasonMembers?: string[]; seasonCourts?: number };
 
-function baseCalendarEvent(overrides: Partial<Awaited<ReturnType<typeof calendarRepo.findByDate>>> = {}) {
-  return {
-    pageId: 'evt-1',
-    date: '2026-05-09',
-    absentees: [],
-    guests: [],
-    isPaused: false,
-    courts: null,
-    ...overrides,
-  } as any;
+/** 活動日那一季（成員預設只有 Alice、2 面場）和當天的活動。 */
+async function seedWeek({ seasonMembers = ['Alice'], seasonCourts = 2, ...activity }: WeekSeed = {}): Promise<void> {
+  const date = activity.date ?? eventDate();
+  await seedSeason({ name: getSeasonNameForDate(date), members: seasonMembers, courts: seasonCourts, guestFee: 200 });
+  await seedActivity({ ...activity, date });
 }
 
 function reply(): { type: string; text?: string; altText?: string; contents?: any } {
@@ -80,33 +74,19 @@ function cardSummary() {
   return cardHeroSummary(reply().contents);
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetAllMocks();
-  vi.mocked(resolveTarget).mockResolvedValue({ memberId: 1, rosterName: 'Alice', displayName: 'Alice', resolvedVia: 'self' });
-  vi.mocked(seasonRepo.findByName).mockResolvedValue(baseSeason());
-  vi.mocked(calendarRepo.findByDate).mockResolvedValue(baseCalendarEvent());
-  vi.mocked(peopleRepo.findNamesByPageIds).mockImplementation(async (ids) => ids.map((id) => (id === 'person-1' ? 'Alice' : id)));
-  vi.mocked(mutex.withMutex).mockImplementation(async (_key, fn) => fn());
+  // id 照順序：Alice 是 1、Bob 是 2
+  await seedMembers(ALICE, { lineUserId: 'user-bob', name: 'Bob' });
 });
 
 describe('handleRegistration', () => {
-  it('wraps the read-modify-write in withMutex using the event date as key, not the calendar page id', async () => {
-    const event = makeEvent('@Dobby +1');
-
-    await handleRegistration(event, 1, false);
-
-    expect(mutex.withMutex).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), expect.any(Function));
-    expect(calendarRepo.updateGuests).toHaveBeenCalledWith('evt-1', ['Alice的朋友']);
-  });
-
   it('registers a guest for a non-season-member (零打) self sign-up without the 的朋友 suffix', async () => {
-    vi.mocked(resolveTarget).mockResolvedValue({ memberId: 2, rosterName: 'Bob', displayName: 'Bob', resolvedVia: 'mention' });
-    vi.mocked(seasonRepo.findByName).mockResolvedValue(baseSeason({ members: seasonMembers(1) }));
-    const event = makeEvent('@Dobby +1');
+    await seedWeek();
 
-    await handleRegistration(event, 1, false);
+    await handleRegistration(makeEvent('@Dobby +1', [], 'user-bob'), 1, false);
 
-    expect(calendarRepo.updateGuests).toHaveBeenCalledWith('evt-1', ['Bob']);
+    expect(await writtenGuests()).toEqual([['Bob', 1]]);
     expect(replyText()).toContain('報名成功 ✅');
     expect(reply().type).toBe('flex');
 
@@ -119,16 +99,11 @@ describe('handleRegistration', () => {
 
   it('caps a non-admin request that exceeds remaining capacity and reports cappedAt in the headline', async () => {
     // courts(1) * 7 - members(1) + absentees(0) = 6 available slots
-    vi.mocked(resolveTarget).mockResolvedValue({ memberId: 2, rosterName: 'Bob', displayName: 'Bob', resolvedVia: 'mention' });
-    vi.mocked(seasonRepo.findByName).mockResolvedValue(baseSeason({ members: seasonMembers(1), courts: 1 }));
-    const event = makeEvent('@Dobby +10');
+    await seedWeek({ seasonCourts: 1 });
 
-    await handleRegistration(event, 10, false);
+    await handleRegistration(makeEvent('@Dobby +10', [], 'user-bob'), 10, false);
 
-    expect(calendarRepo.updateGuests).toHaveBeenCalledWith(
-      'evt-1',
-      ['Bob', 'Bob (2)', 'Bob (3)', 'Bob (4)', 'Bob (5)', 'Bob (6)'],
-    );
+    expect(await writtenGuests()).toEqual(rowsOf('Bob', 6));
     const text = replyText();
     expect(text).toContain('報名成功 ✅（名額已達上限，僅報名 6 位，您原本要求 10 位）');
 
@@ -139,33 +114,27 @@ describe('handleRegistration', () => {
     expect(card.subtitle).toBe('Bob 報名 6 位（名額已滿，原本要求 10 位）');
   });
 
-  it('caps +N against the calendar 場地數 when set, and shows the same total in the reply', async () => {
-    // calendar courts(1) * 7 - members(1) + absentees(0) = 6 slots;
+  it("caps +N against the activity's 場地數 when set, and shows the same total in the reply", async () => {
+    // activity courts(1) * 7 - members(1) + absentees(0) = 6 slots;
     // the season default (2 courts) would have allowed 13 — must not be used for the gate
-    vi.mocked(resolveTarget).mockResolvedValue({ memberId: 2, rosterName: 'Bob', displayName: 'Bob', resolvedVia: 'mention' });
-    vi.mocked(seasonRepo.findByName).mockResolvedValue(baseSeason({ members: seasonMembers(1), courts: 2 }));
-    vi.mocked(calendarRepo.findByDate).mockResolvedValue(baseCalendarEvent({ courts: 1 }));
-    const event = makeEvent('@Dobby +10');
+    await seedWeek({ seasonCourts: 2, courts: 1 });
 
-    await handleRegistration(event, 10, false);
+    await handleRegistration(makeEvent('@Dobby +10', [], 'user-bob'), 10, false);
 
-    expect(calendarRepo.updateGuests).toHaveBeenCalledWith(
-      'evt-1',
-      ['Bob', 'Bob (2)', 'Bob (3)', 'Bob (4)', 'Bob (5)', 'Bob (6)'],
-    );
+    expect(await writtenGuests()).toEqual(rowsOf('Bob', 6));
     const text = replyText();
     expect(text).toContain('僅報名 6 位');
     expect(text).toContain('零打名額 6 人');
   });
 
   it('marks only the newly added guest rows with the「新增」flag, not pre-existing ones', async () => {
-    vi.mocked(resolveTarget).mockResolvedValue({ memberId: 2, rosterName: 'Bob', displayName: 'Bob', resolvedVia: 'mention' });
-    vi.mocked(calendarRepo.findByDate).mockResolvedValue(baseCalendarEvent({ guests: ['Existing'] }));
-    const event = makeEvent('@Dobby +2 @Bob', [{ type: 'user', userId: 'u-bob', index: 0, length: 4 }]);
+    await seedMembers({ name: 'Existing' });
+    await seedWeek({ guests: [['Existing']] });
+    const event = makeEvent('@Dobby +2 @Bob', [{ type: 'user', userId: 'u-bob', index: 10, length: 4 }]);
 
     await handleRegistration(event, 2, true);
 
-    expect(calendarRepo.updateGuests).toHaveBeenCalledWith('evt-1', ['Existing', 'Bob', 'Bob (2)']);
+    expect(await writtenGuests()).toEqual([['Existing', 1], ['Bob', 1], ['Bob', 2]]);
     expect(guestRows(reply().contents)).toEqual([
       { name: 'Existing', isNew: false },
       { name: 'Bob', isNew: true },
@@ -173,82 +142,92 @@ describe('handleRegistration', () => {
     ]);
   });
 
+  it('numbers a new guest after the highest one left, even with a gap below it', async () => {
+    await seedWeek({ guests: [['Alice', 2]] });
+
+    await handleRegistration(makeEvent('@Dobby +1'), 1, false);
+
+    expect(await writtenGuests()).toEqual([['Alice', 2], ['Alice', 3]]);
+    expect(guestRows(reply().contents)).toEqual([
+      { name: 'Alice的朋友 (2)', isNew: false },
+      { name: 'Alice的朋友 (3)', isNew: true },
+    ]);
+  });
+
   it('lets an admin register on behalf of another target even though target.isSelf is false', async () => {
-    vi.mocked(resolveTarget).mockResolvedValue({ memberId: 2, rosterName: 'Bob', displayName: 'Bob', resolvedVia: 'mention' });
-    const event = makeEvent('@Dobby +1 @Bob', [{ type: 'user', userId: 'u-bob', index: 0, length: 6 }]);
+    await seedWeek();
+    const event = makeEvent('@Dobby +1 @Bob', [{ type: 'user', userId: 'u-bob', index: 10, length: 4 }]);
 
     await handleRegistration(event, 1, true);
 
     expect(replyMessage).not.toHaveBeenCalledWith('token', [{ type: 'text', text: '你不是管理員' }]);
-    expect(calendarRepo.updateGuests).toHaveBeenCalled();
+    expect(await writtenGuests()).toEqual([['Bob', 1]]);
     expect(replyText()).toContain('報名成功 ✅');
   });
 
-  it('rejects a non-admin trying to register someone else without touching Notion', async () => {
-    const event = makeEvent('@Dobby +1 @Bob', [{ type: 'user', userId: 'u-bob', index: 0, length: 6 }]);
+  it('rejects a non-admin trying to register someone else without writing', async () => {
+    await seedWeek();
+    const event = makeEvent('@Dobby +1 @Bob', [{ type: 'user', userId: 'u-bob', index: 10, length: 4 }]);
 
     await handleRegistration(event, 1, false);
 
     expect(replyText()).toBe('你不是管理員');
     expect(reply().type).toBe('text');
     expect(seasonRepo.findByName).not.toHaveBeenCalled();
-    expect(calendarRepo.updateGuests).not.toHaveBeenCalled();
+    expect(await writtenGuests()).toEqual([]);
   });
 
-  it('replies with the target parse error for a malformed (non-@) target, without touching Notion', async () => {
-    const event = makeEvent('@Dobby +1 Charlie');
+  it('replies with the target parse error for a malformed (non-@) target, without writing', async () => {
+    await seedWeek();
 
-    await handleRegistration(event, 1, true);
+    await handleRegistration(makeEvent('@Dobby +1 Charlie'), 1, true);
 
     expect(replyText()).toBe('指令格式錯誤：指定對象需使用 @Name');
     expect(reply().type).toBe('text');
     expect(seasonRepo.findByName).not.toHaveBeenCalled();
-    expect(calendarRepo.updateGuests).not.toHaveBeenCalled();
+    expect(await writtenGuests()).toEqual([]);
   });
 
   it('replies with the parse error (not "你不是管理員") when a non-admin sends a malformed (non-@) target', async () => {
     // parseError is checked before the admin gate: a syntax mistake is not a permission
     // problem, and a non-admin should see the same "指令格式錯誤" a would-be admin sees,
     // not a misleading permission message.
-    const event = makeEvent('@Dobby +1 Charlie');
+    await seedWeek();
 
-    await handleRegistration(event, 1, false);
+    await handleRegistration(makeEvent('@Dobby +1 Charlie'), 1, false);
 
     expect(replyText()).toBe('指令格式錯誤：指定對象需使用 @Name');
     expect(seasonRepo.findByName).not.toHaveBeenCalled();
-    expect(calendarRepo.updateGuests).not.toHaveBeenCalled();
+    expect(await writtenGuests()).toEqual([]);
   });
 
-  it('replies when the actor cannot be resolved to a known account, without touching Notion', async () => {
-    vi.mocked(resolveTarget).mockResolvedValue(null);
-    const event = makeEvent('@Dobby +1');
+  it('replies when the actor cannot be resolved to a known account, without writing', async () => {
+    await seedWeek();
 
-    await handleRegistration(event, 1, false);
+    await handleRegistration(makeEvent('@Dobby +1', [], 'user-stranger'), 1, false);
 
     expect(replyText()).toBe('找不到您的帳號，請先向管理員登記');
     expect(reply().type).toBe('text');
-    expect(calendarRepo.updateGuests).not.toHaveBeenCalled();
+    expect(await writtenGuests()).toEqual([]);
   });
 
   it('names the missing target (not "your account") when an admin registers someone who cannot be resolved', async () => {
-    vi.mocked(resolveTarget).mockResolvedValue(null);
+    await seedWeek();
 
     await handleRegistration(makeEvent('@Dobby +1 @Charlie'), 1, true);
 
     expect(replyText()).toBe('找不到「Charlie」的資料，請確認名稱與人員清單一致');
-    expect(calendarRepo.updateGuests).not.toHaveBeenCalled();
+    expect(await writtenGuests()).toEqual([]);
   });
 
   it('still replies "account not found" (not the season error) when both lookups come back empty', async () => {
-    vi.mocked(resolveTarget).mockResolvedValue(null);
-    vi.mocked(seasonRepo.findByName).mockResolvedValue(null);
-
-    await handleRegistration(makeEvent('@Dobby +1'), 1, false);
+    await handleRegistration(makeEvent('@Dobby +1', [], 'user-stranger'), 1, false);
 
     expect(replyText()).toBe('找不到您的帳號，請先向管理員登記');
   });
 
   it('looks up the season without waiting for the target lookup', async () => {
+    await seedWeek();
     let finishResolve!: (v: NonNullable<Awaited<ReturnType<typeof resolveTarget>>>) => void;
     vi.mocked(resolveTarget).mockReturnValue(new Promise((r) => { finishResolve = r; }));
 
@@ -257,23 +236,24 @@ describe('handleRegistration', () => {
     expect(resolveTarget).toHaveBeenCalledWith(expect.objectContaining({ isSelf: true }), 'user-alice');
     expect(seasonRepo.findByName).toHaveBeenCalled();
 
-    finishResolve({ memberId: 1, rosterName: 'Alice', displayName: 'Alice', resolvedVia: 'self' });
+    finishResolve({ memberId: 1, displayName: 'Alice', resolvedVia: 'self' });
     await handling;
-    expect(calendarRepo.updateGuests).toHaveBeenCalled();
+    expect(await writtenGuests()).toEqual([['Alice', 1]]);
   });
 
-  // 取鎖前的查詢 throw 時 withFreshCalendarEvent 還沒接手，handler 要自己回覆，否則例外一路丟到 event-router 只記 log。
+  // 寫入前的查詢 throw 時 writeActivity 還沒接手，handler 要自己回覆，否則例外一路丟到 event-router 只記 log。
   it.each([
-    ['the target lookup', () => vi.mocked(resolveTarget).mockRejectedValue(new Error('Notion 502'))],
-    ['the season lookup', () => vi.mocked(seasonRepo.findByName).mockRejectedValue(new Error('Notion 502'))],
+    ['the target lookup', () => vi.mocked(resolveTarget).mockRejectedValue(new Error('db down'))],
+    ['the season lookup', () => vi.mocked(seasonRepo.findByName).mockRejectedValue(new Error('db down'))],
     [
       'the season lookup (with the target not found)',
       () => {
         vi.mocked(resolveTarget).mockResolvedValue(null);
-        vi.mocked(seasonRepo.findByName).mockRejectedValue(new Error('Notion 502'));
+        vi.mocked(seasonRepo.findByName).mockRejectedValue(new Error('db down'));
       },
     ],
-  ])('replies "系統錯誤" without taking the lock when %s throws', async (_label, arrange) => {
+  ])('replies "系統錯誤" without writing when %s throws', async (_label, arrange) => {
+    await seedWeek();
     arrange();
 
     await handleRegistration(makeEvent('@Dobby +1'), 1, false);
@@ -282,30 +262,16 @@ describe('handleRegistration', () => {
     expect(replyText()).toBe('系統錯誤，請稍後再試');
     expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ err: expect.any(Error) }), 'Registration handler error');
     expect(logger.info).not.toHaveBeenCalledWith(expect.anything(), 'Registration handler outcome');
-    expect(mutex.withMutex).not.toHaveBeenCalled();
+    expect(await writtenGuests()).toEqual([]);
   });
 
-  // 寫入已經成功才查請假人姓名，這時回「系統錯誤」會讓使用者重打 +N、重複報名。
-  it('replies with the headline (not "系統錯誤") when the absentee-name lookup throws after the write', async () => {
-    vi.mocked(calendarRepo.findByDate).mockResolvedValue(baseCalendarEvent({ absentees: ['person-9'] }));
-    vi.mocked(peopleRepo.findNamesByPageIds).mockRejectedValue(new Error('Notion 502'));
+  it('replies when the event season cannot be found, without writing', async () => {
+    await seedActivity({ date: eventDate() });
 
     await handleRegistration(makeEvent('@Dobby +1'), 1, false);
 
-    expect(calendarRepo.updateGuests).toHaveBeenCalledWith('evt-1', ['Alice的朋友']);
-    expect(replyMessage).toHaveBeenCalledTimes(1);
-    expect(replyText()).toBe('報名成功 ✅\n（名額狀態暫時無法顯示）');
-    expect(logger.error).not.toHaveBeenCalled();
-  });
-
-  it('replies when the event season cannot be found, without touching the calendar', async () => {
-    vi.mocked(seasonRepo.findByName).mockResolvedValue(null);
-    const event = makeEvent('@Dobby +1');
-
-    await handleRegistration(event, 1, false);
-
-    expect(replyText()).toBe(`找不到 ${getSeasonNameForDate(formatDate(getNextSaturday()))} 季租資料`);
-    expect(calendarRepo.findByDate).not.toHaveBeenCalled();
+    expect(replyText()).toBe(`找不到 ${getSeasonNameForDate(eventDate())} 季租資料`);
+    expect(await writtenGuests()).toEqual([]);
   });
 
   describe('in the last days of a quarter, when next Saturday is already in the next season', () => {
@@ -320,26 +286,26 @@ describe('handleRegistration', () => {
     });
 
     it("looks up the event date's season (Q4), not today's (Q3)", async () => {
+      await seedWeek();
+
       await handleRegistration(makeEvent('@Dobby +1'), 1, false);
 
       expect(seasonRepo.findByName).toHaveBeenCalledWith('2026-Q4');
       expect(seasonRepo.findByName).not.toHaveBeenCalledWith('2026-Q3');
-      expect(calendarRepo.findByDate).toHaveBeenCalledWith('2026-10-03');
+      expect(await writtenGuests('2026-10-03')).toEqual([['Alice', 1]]);
     });
 
     it("registers a last-season member who isn't in the event season as 零打 themself, without 的朋友", async () => {
-      // Member 1 was in Q3 but is not in Q4's members
-      vi.mocked(seasonRepo.findByName).mockImplementation(async (name: string) =>
-        name === '2026-Q4' ? baseSeason({ name, members: seasonMembers(9) }) : baseSeason({ name, members: seasonMembers(1) }),
-      );
+      await seedSeason({ name: '2026-Q3', members: ['Alice'] });
+      await seedWeek({ seasonMembers: ['Bob'] });
 
       await handleRegistration(makeEvent('@Dobby +1'), 1, false);
 
-      expect(calendarRepo.updateGuests).toHaveBeenCalledWith('evt-1', ['Alice']);
+      expect(guestRows(reply().contents)).toEqual([{ name: 'Alice', isNew: true }]);
     });
 
     it('replies with the event season name when that season has not been created yet', async () => {
-      vi.mocked(seasonRepo.findByName).mockResolvedValue(null);
+      await seedSeason({ name: '2026-Q3', members: ['Alice'] });
 
       await handleRegistration(makeEvent('@Dobby +1'), 1, false);
 
@@ -348,12 +314,11 @@ describe('handleRegistration', () => {
   });
 
   it('removes a guest entry on -1 and replies with the cancellation headline', async () => {
-    vi.mocked(calendarRepo.findByDate).mockResolvedValue(baseCalendarEvent({ guests: ['Alice的朋友'] }));
-    const event = makeEvent('@Dobby -1');
+    await seedWeek({ guests: [['Alice']] });
 
-    await handleRegistration(event, -1, false);
+    await handleRegistration(makeEvent('@Dobby -1'), -1, false);
 
-    expect(calendarRepo.updateGuests).toHaveBeenCalledWith('evt-1', []);
+    expect(await writtenGuests()).toEqual([]);
     expect(replyText()).toContain('取消報名成功 ✅');
     expect(reply().type).toBe('flex');
 
@@ -365,11 +330,11 @@ describe('handleRegistration', () => {
   });
 
   it('replies with an error and does not write when there is no matching registration to remove', async () => {
-    const event = makeEvent('@Dobby -1');
+    await seedWeek();
 
-    await handleRegistration(event, -1, false);
+    await handleRegistration(makeEvent('@Dobby -1'), -1, false);
 
-    expect(calendarRepo.updateGuests).not.toHaveBeenCalled();
+    expect(await writtenGuests()).toEqual([]);
     expect(replyText()).toContain('找不到 Alice 的報名紀錄');
     expect(reply().type).toBe('flex');
 
@@ -393,11 +358,11 @@ describe('handleRegistration', () => {
     }
 
     it('logs "added" after a successful write, with names/userIds and the new entries only in the debug detail', async () => {
-      vi.mocked(calendarRepo.findByDate).mockResolvedValue(baseCalendarEvent({ guests: ['Bob'] }));
+      await seedWeek({ guests: [['Bob']] });
 
       await handleRegistration(makeEvent('@Dobby +2'), 2, false);
 
-      const date = formatDate(getNextSaturday());
+      const date = eventDate();
       expect(outcomeSummary()).toEqual({
         outcome: 'added',
         date,
@@ -422,9 +387,7 @@ describe('handleRegistration', () => {
 
     it('logs "added" with cappedAt when a non-admin request is trimmed to the remaining slots', async () => {
       // 1 court → 7 - 1 member = 6 slots; 5 taken → 1 left
-      vi.mocked(calendarRepo.findByDate).mockResolvedValue(
-        baseCalendarEvent({ courts: 1, guests: ['G1', 'G2', 'G3', 'G4', 'G5'] }),
-      );
+      await seedWeek({ courts: 1, guests: rowsOf('Bob', 5) });
 
       await handleRegistration(makeEvent('@Dobby +3'), 3, false);
 
@@ -432,7 +395,7 @@ describe('handleRegistration', () => {
     });
 
     it('logs "removed" with the removed entries only in the debug detail', async () => {
-      vi.mocked(calendarRepo.findByDate).mockResolvedValue(baseCalendarEvent({ guests: ['Alice的朋友', 'Bob'] }));
+      await seedWeek({ guests: [['Alice'], ['Bob']] });
 
       await handleRegistration(makeEvent('@Dobby -1'), -1, false);
 
@@ -441,24 +404,26 @@ describe('handleRegistration', () => {
     });
 
     it('logs "no-registration" (info, not warn) when there is nothing to remove', async () => {
+      await seedWeek();
+
       await handleRegistration(makeEvent('@Dobby -1'), -1, false);
 
       expect(outcomeSummary()).toMatchObject({ outcome: 'no-registration', requestedDelta: -1, guestCountBefore: 0 });
       expect(logger.warn).not.toHaveBeenCalled();
     });
 
-    it.each([
+    it.each<[string, number, Array<[string]>]>([
       ['+0', 0, []],
-      ['+0', 0, ['Alice的朋友']],
+      ['+0', 0, [['Alice']]],
       // parseInt('-0') is -0, which must also count as zero
       ['-0', -0, []],
-      ['-0', -0, ['Alice的朋友']],
+      ['-0', -0, [['Alice']]],
     ])('logs "zero-delta" for %s with guests %j (it goes down the removal path, not a rejected registration)', async (text, delta, guests) => {
-      vi.mocked(calendarRepo.findByDate).mockResolvedValue(baseCalendarEvent({ guests }));
+      await seedWeek({ guests });
 
       await handleRegistration(makeEvent(`@Dobby ${text}`), delta, false);
 
-      expect(calendarRepo.updateGuests).not.toHaveBeenCalled();
+      expect(await writtenGuests()).toHaveLength(guests.length);
       expect(outcomeSummary()).toMatchObject({ outcome: 'zero-delta' });
 
       const card = cardSummary();
@@ -468,11 +433,14 @@ describe('handleRegistration', () => {
     });
 
     it('logs "full" with the capacity numbers when no slot is left', async () => {
-      vi.mocked(calendarRepo.findByDate).mockResolvedValue(baseCalendarEvent({ courts: 0 }));
+      // 8 season members on 1 court: 7 - 8 = -1 slots
+      const others = ['M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8'];
+      await seedMembers(...others.map((name) => ({ name })));
+      await seedWeek({ seasonMembers: ['Alice', ...others], courts: 1 });
 
       await handleRegistration(makeEvent('@Dobby +1'), 1, false);
 
-      expect(outcomeSummary()).toMatchObject({ outcome: 'full', courts: 0, totalSlots: -1, guestCountBefore: 0 });
+      expect(outcomeSummary()).toMatchObject({ outcome: 'full', courts: 1, totalSlots: -1, guestCountBefore: 0 });
 
       const card = cardSummary();
       expect(card.badgeColor).toBe(BADGE_COLORS.orange);
@@ -482,7 +450,7 @@ describe('handleRegistration', () => {
     });
 
     it('logs "paused" when the event is paused, even for an admin', async () => {
-      vi.mocked(calendarRepo.findByDate).mockResolvedValue(baseCalendarEvent({ isPaused: true }));
+      await seedWeek({ paused: true });
 
       await handleRegistration(makeEvent('@Dobby +1'), 1, true);
 
@@ -496,9 +464,10 @@ describe('handleRegistration', () => {
     });
 
     it('logs isSelfSeasonMember false for an account that is not on the roster', async () => {
-      vi.mocked(resolveTarget).mockResolvedValue({ memberId: 7, rosterName: null, displayName: 'alice-line', resolvedVia: 'self' });
+      await seedMembers({ lineUserId: 'user-line', lineDisplayName: 'alice-line' });
+      await seedWeek();
 
-      await handleRegistration(makeEvent('@Dobby +1'), 1, false);
+      await handleRegistration(makeEvent('@Dobby +1', [], 'user-line'), 1, false);
 
       expect(outcomeSummary()).toMatchObject({ outcome: 'added', isSelfSeasonMember: false });
     });
@@ -524,12 +493,9 @@ describe('handleRegistration', () => {
     });
 
     it('logs "season-not-found" with the season it looked for', async () => {
-      vi.mocked(seasonRepo.findByName).mockResolvedValue(null);
-
       await handleRegistration(makeEvent('@Dobby +1'), 1, false);
 
-      const date = formatDate(getNextSaturday());
-      expect(outcomeSummary()).toMatchObject({ outcome: 'season-not-found', seasonName: getSeasonNameForDate(date), resolvedVia: 'self' });
+      expect(outcomeSummary()).toMatchObject({ outcome: 'season-not-found', seasonName: getSeasonNameForDate(eventDate()), resolvedVia: 'self' });
     });
   });
 });

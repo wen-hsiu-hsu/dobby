@@ -1,20 +1,22 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { createTestBot, replyText } from '../test-utils/index.js';
 import { lineClient } from '../config/line.js';
-import { ALICE, BOB, seedEventSeason, seedMembers, useTestDatabase } from '../test-utils/database.js';
+import { ALICE, BOB, readRoster, seedActivity, seedEventSeason, seedMembers, useTestDatabase } from '../test-utils/database.js';
 import { query } from '../services/db/pool.js';
+import { formatDate, getNextSaturday } from '../utils/date-utils.js';
 
-vi.mock('../services/notion/notion-fetch.js');
 vi.mock('../config/line.js');
-vi.mock('../services/mutex.js');
 
 useTestDatabase();
+const date = formatDate(getNextSaturday());
 beforeEach(async () => {
   await seedMembers(ALICE, BOB);
   await seedEventSeason();
+  await seedActivity({ date });
 });
 
 const setSeasonCourts = (courts: number) => query('UPDATE seasons SET default_courts = $1', [courts]);
+const EMPTY = { guests: [], absentees: [] };
 
 describe('Registration flow', () => {
   afterEach(() => {
@@ -22,7 +24,7 @@ describe('Registration flow', () => {
   });
 
   it('@Dobby +1 → 報名成功（season member）', async () => {
-    // Alice is a season member, the calendar fixture has 0 guests
+    // Alice is a season member, the activity has 0 guests
     const bot = createTestBot();
     const messages = await bot.run('@Dobby +1', { userId: 'user-alice' });
 
@@ -30,17 +32,17 @@ describe('Registration flow', () => {
     const msg = messages[0] as any;
     expect(replyText(msg)).toContain('報名成功');
     expect(msg.type).toBe('flex');
-    // Notion PATCH should have been called once to update guests
-    expect(bot.notionPatchSpy).toHaveBeenCalledTimes(1);
+    expect(await readRoster(date)).toEqual({ guests: [['Alice', 1]], absentees: [] });
   });
 
-  it('@Dobby +1 → 找不到活動（calendar empty）', async () => {
-    const bot = createTestBot({ calendar: { results: [] } });
+  it('@Dobby +1 → 找不到活動（no activity that day）', async () => {
+    await query('DELETE FROM activities');
+    const bot = createTestBot();
     const messages = await bot.run('@Dobby +1', { userId: 'user-alice' });
 
     const msg = messages[0] as any;
-    expect(replyText(msg)).toContain('找不到');
-    expect(bot.notionPatchSpy).not.toHaveBeenCalled();
+    expect(replyText(msg)).toBe(`找不到 ${date} 的活動`);
+    expect(await query('SELECT * FROM guests')).toEqual([]);
   });
 
   it('@Dobby +1 → 找不到季租資料（season empty）', async () => {
@@ -51,7 +53,7 @@ describe('Registration flow', () => {
 
     const msg = messages[0] as any;
     expect(replyText(msg)).toContain('季租');
-    expect(bot.notionPatchSpy).not.toHaveBeenCalled();
+    expect(await readRoster(date)).toEqual(EMPTY);
   });
 
   it('@Dobby +1 → 找不到帳號（user not registered）', async () => {
@@ -60,7 +62,7 @@ describe('Registration flow', () => {
 
     const msg = messages[0] as any;
     expect(replyText(msg)).toContain('找不到');
-    expect(bot.notionPatchSpy).not.toHaveBeenCalled();
+    expect(await readRoster(date)).toEqual(EMPTY);
   });
 
   it('@Dobby 假 → 請假成功（season member）', async () => {
@@ -71,8 +73,7 @@ describe('Registration flow', () => {
     const msg = messages[0] as any;
     expect(replyText(msg)).toContain('請假成功');
     expect(msg.type).toBe('flex');
-    // updateAbsentees should have been called
-    expect(bot.notionPatchSpy).toHaveBeenCalledTimes(1);
+    expect(await readRoster(date)).toEqual({ guests: [], absentees: ['Alice'] });
   });
 
   it('@Dobby +1 → 名額不足時仍回傳完整名額狀態，不是只有一句錯誤', async () => {
@@ -85,7 +86,7 @@ describe('Registration flow', () => {
     expect(replyText(msg)).toContain('名額不足');
     expect(replyText(msg)).toContain('剩餘名額：');
     expect(replyText(msg)).toContain('總人數：共');
-    expect(bot.notionPatchSpy).not.toHaveBeenCalled();
+    expect(await readRoster(date)).toEqual(EMPTY);
   });
 
   it('@Dobby +7 → 名額不足時，非管理員仍能報到剩餘名額上限，並在回應說明已達上限', async () => {
@@ -100,7 +101,7 @@ describe('Registration flow', () => {
     expect(replyText(msg)).toContain('Alice的朋友 (5)');
     expect(replyText(msg)).not.toContain('Alice的朋友 (6)');
     expect(replyText(msg)).toContain('剩餘名額：0 人');
-    expect(bot.notionPatchSpy).toHaveBeenCalledTimes(1);
+    expect((await readRoster(date)).guests).toEqual([1, 2, 3, 4, 5].map((seq) => ['Alice', seq]));
   });
 
   it('@Dobby @Bob +1 → 非管理員代他人報名應被拒絕', async () => {
@@ -111,7 +112,7 @@ describe('Registration flow', () => {
     const msg = messages[0] as any;
     expect(replyText(msg)).toBe('你不是管理員');
     expect(msg.type).toBe('text');
-    expect(bot.notionPatchSpy).not.toHaveBeenCalled();
+    expect(await readRoster(date)).toEqual(EMPTY);
   });
 
   it('@Dobby @Bob 假 → 非管理員代他人請假應被拒絕', async () => {
@@ -121,7 +122,7 @@ describe('Registration flow', () => {
     const msg = messages[0] as any;
     expect(replyText(msg)).toBe('你不是管理員');
     expect(msg.type).toBe('text');
-    expect(bot.notionPatchSpy).not.toHaveBeenCalled();
+    expect(await readRoster(date)).toEqual(EMPTY);
   });
 
   it('@Dobby @Bob +1 → 管理員可代他人報名', async () => {
@@ -132,7 +133,7 @@ describe('Registration flow', () => {
 
     const msg = messages[0] as any;
     expect(replyText(msg)).toContain('報名成功');
-    expect(bot.notionPatchSpy).toHaveBeenCalledTimes(1);
+    expect((await readRoster(date)).guests).toEqual([['Bob', 1]]);
   });
 
   it('群組裡沒看過的帳號第一次發言就 +1：先建成員再報名，用他的 LINE 名稱', async () => {
@@ -165,22 +166,6 @@ describe('Registration flow', () => {
 
     const msg = messages[0] as any;
     expect(replyText(msg)).toContain('季租');
-    expect(bot.notionPatchSpy).not.toHaveBeenCalled();
-  });
-});
-
-// ── capacity-calculator unit tests (no bot needed) ──────────────────────────
-
-describe('calculateAddCapacity', () => {
-  it('adds guest when capacity available', async () => {
-    const { calculateAddCapacity } = await import(
-      '../commands/registration/capacity-calculator.js'
-    );
-    const event = { pageId: 'evt1', date: '2026-05-09', absentees: [], guests: [], isPaused: false, courts: null };
-    const season = { members: ['p1', 'p2', 'p3'], courts: 2, pageId: 's1', name: '2026-Q2', guestFee: 200 };
-
-    const result = calculateAddCapacity(event, season, 'Alice', 1, false);
-    expect(result.canAdd).toBe(true);
-    expect(result.newGuests).toContain('Alice');
+    expect(await readRoster(date)).toEqual(EMPTY);
   });
 });

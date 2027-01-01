@@ -28,7 +28,7 @@ npm run dev
 - 本機啟動時一樣會開排程（`src/index.ts` 的 `startWeeklyPush()`／`startDisplayNameUpdate()` 不看 `NODE_ENV`）。如果本機剛好在週日 09:00 開著，`DOBBY_GROUP_IDS` 又是正式群組，正式群組會收到第二份週報，也會多用掉正式 channel 的 push 額度。
 - 一個 channel 只能設一個 Webhook URL，拿正式 channel 接 ngrok 會把正式 bot 的流量整個搶走。
 
-Notion 是正式的、LINE 是測試的：在測試群組報名、請假會寫進正式的行事曆。成員記錄（[`members`](members.md)）寫在本機的 Postgres，不會動到正式資料。
+報名、請假和成員記錄（[`members`](members.md)）都寫在本機的 Postgres，不會動到正式資料。
 
 ## 用 Docker + ngrok 本地開發（固定網址接真實 LINE）
 
@@ -70,7 +70,7 @@ Flex 卡片的圖片在本機開發時一樣讀正式的 GitHub Pages（`src/con
 
 ## 資料庫與後台（Notion 遷移中）
 
-`migration/hetzner` 分支把資料搬到 Postgres，後台是 `admin/` 的 Laravel＋Filament（[ADR 0026](adr/0026-postgres-filament-on-hetzner.md)）。schema 由 `admin/database/migrations/` 管，bot 不改 schema；`db/schema.sql` 是它的 dump，給不裝 PHP 的地方建表用。本機不用裝 PHP 或 psql，全部在 docker 裡跑。bot 的成員、公告、付款方式、季租、活動和欠費已經讀這個資料庫（[architecture.md](architecture.md#postgres-資料層)），只有報名／請假還讀寫 Notion。把 Notion 的資料匯進來並對帳，見 [`scripts/migrate-from-notion/README.md`](../scripts/migrate-from-notion/README.md)。
+`migration/hetzner` 分支把資料搬到 Postgres，後台是 `admin/` 的 Laravel＋Filament（[ADR 0026](adr/0026-postgres-filament-on-hetzner.md)）。schema 由 `admin/database/migrations/` 管，bot 不改 schema；`db/schema.sql` 是它的 dump，給不裝 PHP 的地方建表用。本機不用裝 PHP 或 psql，全部在 docker 裡跑。bot 讀寫的資料都在這個資料庫（[architecture.md](architecture.md#postgres-資料層)），不讀寫 Notion。把 Notion 的資料匯進來並對帳，見 [`scripts/migrate-from-notion/README.md`](../scripts/migrate-from-notion/README.md)。
 
 第一次（在 repo 根目錄）：
 
@@ -236,4 +236,3 @@ docker run -p 3000:3000 --env-file .env dobby
 Notion API 限制約 3 req/s。設計 Notion 查詢時注意：
 - 避免不必要的查詢
 - 需要快速回應的路徑使用 cache
-- Notion 連續查詢之間有 400ms delay（`services/notion/people-repository.ts`）

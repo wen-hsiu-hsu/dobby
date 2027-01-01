@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { afterAll, beforeAll, beforeEach } from 'vitest';
 import { env } from '../config/env.js';
 import { closePool, hasPendingQueries, query } from '../services/db/pool.js';
@@ -57,7 +58,7 @@ export interface MemberSeed {
   lineGroups?: string[];
 }
 
-/** 跟 fixtures/people.json 同一批人：Alice 連了 LINE 帳號 `user-alice`，Bob 只在名冊上。 */
+/** Alice 連了 LINE 帳號 `user-alice`，Bob 只在名冊上。 */
 export const ALICE: MemberSeed = { lineUserId: 'user-alice', name: 'Alice' };
 export const BOB: MemberSeed = { name: 'Bob' };
 
@@ -108,7 +109,7 @@ export async function seedSeason(season: SeasonSeed): Promise<number> {
   return id;
 }
 
-/** 下週六那一季，成員是 `ALICE` 和 `BOB`（對應行事曆和人員清單 fixture）。要先 `seedMembers(ALICE, BOB)`。 */
+/** 下週六那一季，成員是 `ALICE` 和 `BOB`。要先 `seedMembers(ALICE, BOB)`。 */
 export function seedEventSeason(overrides: Partial<SeasonSeed> = {}): Promise<number> {
   const name = getSeasonNameForDate(formatDate(getNextSaturday()));
   return seedSeason({ name, members: ['Alice', 'Bob'], courts: 3, guestFee: 200, ...overrides });
@@ -136,4 +137,33 @@ export async function seedActivity(activity: ActivitySeed): Promise<void> {
   for (const who of activity.absentees ?? []) {
     await query('INSERT INTO leaves (activity_id, member_id) VALUES ($1, $2)', [id, await memberId(who)]);
   }
+}
+
+/** 某天活動的名單，都照寫入順序：零打是 [代報的人, 序號]，請假是人名。 */
+export async function readRoster(date: string): Promise<{ guests: Array<[who: string, seq: number]>; absentees: string[] }> {
+  const guests = await query<{ who: string; seq: number }>(
+    `SELECT COALESCE(m.name, m.line_display_name) AS who, g.seq FROM guests g
+     JOIN members m ON m.id = g.member_id JOIN activities a ON a.id = g.activity_id
+     WHERE a.date = $1 ORDER BY g.id`,
+    [date],
+  );
+  const absentees = await query<{ who: string }>(
+    `SELECT COALESCE(m.name, m.line_display_name) AS who FROM leaves l
+     JOIN members m ON m.id = l.member_id JOIN activities a ON a.id = l.activity_id
+     WHERE a.date = $1 ORDER BY l.id`,
+    [date],
+  );
+  return { guests: guests.map((g) => [g.who, g.seq]), absentees: absentees.map((l) => l.who) };
+}
+
+/** 用另一條連線鎖住某天的活動列，像別人（例如後台）正在改它。回傳放開鎖的函式。 */
+export async function holdActivityLock(date: string): Promise<() => Promise<void>> {
+  const client = new pg.Client({ connectionString: env.DATABASE_URL });
+  await client.connect();
+  await client.query('BEGIN');
+  await client.query('SELECT 1 FROM activities WHERE date = $1 FOR UPDATE', [date]);
+  return async () => {
+    await client.query('ROLLBACK');
+    await client.end();
+  };
 }

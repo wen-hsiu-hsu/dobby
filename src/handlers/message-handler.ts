@@ -14,7 +14,7 @@ import { CommandType, type ParsedCommand } from '../types/commands.js';
 import { formatDate, getNextSaturday } from '../utils/date-utils.js';
 import { logger } from '../utils/logger.js';
 
-// Commands that read-compute-write the next event under its date lock. They share one
+// Commands that read-compute-write the next event under its row lock. They share one
 // ticket line per date: `-N`/`假` free slots and `銷假` takes one, so each can change
 // what the requests behind it get.
 const ORDERED_COMMANDS = new Set<CommandType>([
@@ -55,8 +55,7 @@ export async function handleMessage(event: MessageEvent): Promise<void> {
   );
 
   // Ticket taken here, before the member lookup below: arrival order, not lookup-finish
-  // order, decides who joins the date lock's queue first (ADR 0018). Same key as
-  // withFreshCalendarEvent's lock.
+  // order, decides who locks the activity first (ADR 0018). Keyed by the event date.
   if (command && ORDERED_COMMANDS.has(command.type)) {
     const date = formatDate(getNextSaturday());
     return withEntryTicket(date, event.timestamp, () => handleClassified(event, text, userId, command));

@@ -1,18 +1,15 @@
 import { replyMessage } from '../../services/line/reply-service.js';
-import * as calendarRepo from '../../services/notion/calendar-repository.js';
-import * as peopleRepo from '../../services/notion/people-repository.js';
 import * as seasonRepo from '../../services/db/season-repository.js';
-import { getCalendarOccupancy } from '../../services/notion/event-occupancy.js';
-import { calculateTotalSlots } from './capacity-calculator.js';
+import { occupancyOf } from '../../services/event-occupancy.js';
 import { resolveTarget } from './target-resolver.js';
 import { parseRegistrationTarget } from './registration-parser.js';
 import { FLEX_ICONS } from '../../config/flex-assets.js';
 import { formatDate, getNextSaturday, getSeasonNameForDate } from '../../utils/date-utils.js';
-import { withFreshCalendarEvent } from './with-fresh-calendar-event.js';
+import { writeActivity, replyStatus } from './write-activity.js';
 import { logger } from '../../utils/logger.js';
 import { logOutcome, describeTargetRequest } from './outcome-log.js';
 
-// Also the wrapper's context, so its event-not-found line shares this `${LOG_CONTEXT} outcome` message.
+// Also writeActivity's context, so its event-not-found line shares this `${LOG_CONTEXT} outcome` message.
 const LOG_CONTEXT = 'Leave handler';
 
 interface MessageEvent {
@@ -46,9 +43,8 @@ export async function handleLeave(
   // Season of the event date, not today's — see getSeasonNameForDate
   const seasonName = getSeasonNameForDate(nextSaturday);
   // Independent lookups, run in parallel; the "not found" reply still takes precedence.
-  // withFreshCalendarEvent only catches errors once it takes over, so a failure here must be
-  // replied to here. Nothing is written yet, so "retry later" is safe. Keep withFreshCalendarEvent
-  // out of this try: a timeout after the mutation started may still write, and must never be answered with "retry".
+  // writeActivity only catches its own errors, so a failure here must be replied to here.
+  // Nothing is written yet, so "retry later" is safe.
   let resolved, activeSeason;
   try {
     [resolved, activeSeason] = await Promise.all([
@@ -62,17 +58,17 @@ export async function handleLeave(
   }
 
   const requestSummary = { date: nextSaturday, seasonName, isCancel, isAdmin };
-  // 代報時要講清楚是哪個對象查無；「找不到您的帳號」會讓管理員以為是自己的帳號有問題。
-  const notFoundText = target.isSelf
-    ? '找不到您的資料'
-    : `找不到「${target.targetName ?? '指定對象'}」的資料，請確認名稱與人員清單一致`;
   if (!resolved) {
     logOutcome(
       LOG_CONTEXT,
       { outcome: 'target-not-found', ...requestSummary, targetRequest: describeTargetRequest(target) },
       { actorUserId, targetUserId: target.targetUserId, targetName: target.targetName }
     );
-    await replyMessage(event.replyToken, [{ type: 'text', text: notFoundText }]);
+    // 代報時要講清楚是哪個對象查無；「找不到您的帳號」會讓管理員以為是自己的帳號有問題。
+    const text = target.isSelf
+      ? '找不到您的資料'
+      : `找不到「${target.targetName ?? '指定對象'}」的資料，請確認名稱與人員清單一致`;
+    await replyMessage(event.replyToken, [{ type: 'text', text }]);
     return;
   }
   const targetDetail = { actorUserId, targetMemberId: resolved.memberId };
@@ -92,112 +88,76 @@ export async function handleLeave(
     return;
   }
 
-  // 行事曆的 `請假人` 還在 Notion，比對和寫入要用人員清單的 page ID，名冊名是唯一的對應。
-  let personPageId: string | null;
-  try {
-    personPageId = resolved.rosterName ? await peopleRepo.findPageIdByName(resolved.rosterName) : null;
-  } catch (err) {
-    logger.error({ err }, `${LOG_CONTEXT} error`);
-    await replyMessage(event.replyToken, [{ type: 'text', text: '系統錯誤，請稍後再試' }]);
-    return;
-  }
-  if (!personPageId) {
-    logOutcome(LOG_CONTEXT, { outcome: 'target-not-found', ...resolvedSummary }, targetDetail);
-    await replyMessage(event.replyToken, [{ type: 'text', text: notFoundText }]);
-    return;
-  }
-
-  await withFreshCalendarEvent(
+  const written = await writeActivity(
     event.replyToken,
-    nextSaturday,
     LOG_CONTEXT,
-    () => getCalendarOccupancy(nextSaturday, activeSeason),
-    async (occupancy) => {
-      const { event: freshEvent, season: freshSeason } = occupancy;
-      if (freshEvent.isPaused) {
-        logOutcome(LOG_CONTEXT, { outcome: 'paused', ...resolvedSummary }, targetDetail);
-        return '本週活動暫停，不用請假';
-      }
-      const isCurrentlyAbsent = freshEvent.absentees.includes(personPageId);
-      // Past the membership check, so the target is always a season member here.
-      const lockedSummary = {
-        ...resolvedSummary,
-        courts: occupancy.courts,
-        guestCount: freshEvent.guests.length,
-        totalSlotsBefore: occupancy.totalSlots,
-        absenteeCountBefore: freshEvent.absentees.length,
-      };
-
-      if (!isCancel && isCurrentlyAbsent) {
-        logOutcome(LOG_CONTEXT, { outcome: 'already-absent', ...lockedSummary }, targetDetail);
-        const headline = `${resolved.displayName} 已請假，無需重複操作`;
-        return {
-          date: nextSaturday,
-          headline,
-          badgeColor: 'gray',
-          badgeIcon: FLEX_ICONS.infoWhite,
-          title: '已經請過假',
-          subtitle: headline,
-          guests: freshEvent.guests,
-          totalSlots: occupancy.totalSlots,
-          presentSeasonMembers: occupancy.presentSeasonMembers,
-          guestFee: freshSeason.guestFee,
-          absenteePageIds: freshEvent.absentees,
-        };
-      }
-
-      if (isCancel && !isCurrentlyAbsent) {
-        logOutcome(LOG_CONTEXT, { outcome: 'not-absent', ...lockedSummary }, targetDetail);
-        const headline = `${resolved.displayName} 目前未請假`;
-        return {
-          date: nextSaturday,
-          headline,
-          badgeColor: 'gray',
-          badgeIcon: FLEX_ICONS.infoWhite,
-          title: '目前未請假',
-          subtitle: headline,
-          guests: freshEvent.guests,
-          totalSlots: occupancy.totalSlots,
-          presentSeasonMembers: occupancy.presentSeasonMembers,
-          guestFee: freshSeason.guestFee,
-          absenteePageIds: freshEvent.absentees,
-        };
-      }
-
-      const newAbsentees = !isCancel
-        ? [...freshEvent.absentees, personPageId]
-        : freshEvent.absentees.filter((id) => id !== personPageId);
-
-      await calendarRepo.updateAbsentees(freshEvent.pageId, newAbsentees);
-
-      const newTotalSlots = calculateTotalSlots({ absentees: newAbsentees, courts: freshEvent.courts }, freshSeason);
-      const newPresentSeasonMembers = freshSeason.members.length - newAbsentees.length;
-
-      logOutcome(
-        LOG_CONTEXT,
-        {
-          outcome: isCancel ? 'leave-cancelled' : 'leave-recorded',
-          ...lockedSummary,
-          totalSlotsAfter: newTotalSlots,
-          absenteeCountAfter: newAbsentees.length,
-          presentSeasonMembersAfter: newPresentSeasonMembers,
-          targetDisplayName: resolved.displayName,
-        },
-        targetDetail
-      );
-      return {
-        date: nextSaturday,
-        headline: isCancel ? '銷假成功 ✅' : '請假成功 ✅',
-        badgeColor: isCancel ? 'lime' : 'blue',
-        badgeIcon: isCancel ? FLEX_ICONS.calendarCheckDark : FLEX_ICONS.calendarXDark,
-        title: isCancel ? '銷假成功' : '請假成功',
-        subtitle: isCancel ? `${resolved.displayName} 已銷假，零打名額 −1` : `${resolved.displayName} 本週請假，零打名額 +1`,
-        guests: freshEvent.guests,
-        totalSlots: newTotalSlots,
-        presentSeasonMembers: newPresentSeasonMembers,
-        guestFee: freshSeason.guestFee,
-        absenteePageIds: newAbsentees,
-      };
-    }
+    { date: nextSaturday, memberId: resolved.memberId },
+    (locked) => ({
+      // 請假要目前沒請假、銷假要目前請著假，才有東西可改
+      change:
+        !locked.isPaused && locked.onLeave === isCancel ? { type: 'setLeave' as const, absent: !isCancel } : undefined,
+    })
   );
+  if (!written) return;
+
+  const { before, after } = written;
+  if (before.isPaused) {
+    logOutcome(LOG_CONTEXT, { outcome: 'paused', ...resolvedSummary }, targetDetail);
+    await replyMessage(event.replyToken, [{ type: 'text', text: '本週活動暫停，不用請假' }]);
+    return;
+  }
+
+  const occupancy = occupancyOf(after, activeSeason);
+  // Past the membership check, so the target is always a season member here.
+  const lockedSummary = {
+    ...resolvedSummary,
+    courts: occupancy.courts,
+    guestCount: before.guests.length,
+    totalSlotsBefore: occupancyOf(before, activeSeason).totalSlots,
+    absenteeCountBefore: before.absentees.length,
+  };
+  const card = {
+    date: nextSaturday,
+    guests: after.guests,
+    newGuestCount: 0,
+    totalSlots: occupancy.totalSlots,
+    presentSeasonMembers: occupancy.presentSeasonMembers,
+    guestFee: activeSeason.guestFee,
+    absenteeNames: after.absentees,
+  };
+
+  if (before.onLeave !== isCancel) {
+    logOutcome(LOG_CONTEXT, { outcome: isCancel ? 'not-absent' : 'already-absent', ...lockedSummary }, targetDetail);
+    const headline = isCancel ? `${resolved.displayName} 目前未請假` : `${resolved.displayName} 已請假，無需重複操作`;
+    await replyStatus(event.replyToken, LOG_CONTEXT, {
+      ...card,
+      headline,
+      badgeColor: 'gray',
+      badgeIcon: FLEX_ICONS.infoWhite,
+      title: isCancel ? '目前未請假' : '已經請過假',
+      subtitle: headline,
+    });
+    return;
+  }
+
+  logOutcome(
+    LOG_CONTEXT,
+    {
+      outcome: isCancel ? 'leave-cancelled' : 'leave-recorded',
+      ...lockedSummary,
+      totalSlotsAfter: occupancy.totalSlots,
+      absenteeCountAfter: after.absentees.length,
+      presentSeasonMembersAfter: occupancy.presentSeasonMembers,
+      targetDisplayName: resolved.displayName,
+    },
+    targetDetail
+  );
+  await replyStatus(event.replyToken, LOG_CONTEXT, {
+    ...card,
+    headline: isCancel ? '銷假成功 ✅' : '請假成功 ✅',
+    badgeColor: isCancel ? 'lime' : 'blue',
+    badgeIcon: isCancel ? FLEX_ICONS.calendarCheckDark : FLEX_ICONS.calendarXDark,
+    title: isCancel ? '銷假成功' : '請假成功',
+    subtitle: isCancel ? `${resolved.displayName} 已銷假，零打名額 −1` : `${resolved.displayName} 本週請假，零打名額 +1`,
+  });
 }

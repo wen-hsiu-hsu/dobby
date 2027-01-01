@@ -1,202 +1,109 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handleRegistration } from '../registration-handler.js';
-import * as calendarRepo from '../../../services/notion/calendar-repository.js';
-import * as seasonRepo from '../../../services/db/season-repository.js';
-import * as dateUtils from '../../../utils/date-utils.js';
-import { resolveTarget } from '../target-resolver.js';
-import { getCurrentSeasonName } from '../../../utils/date-utils.js';
+import { replyMessage } from '../../../services/line/reply-service.js';
+import { changeByDate } from '../../../services/db/activity-repository.js';
+import { query } from '../../../services/db/pool.js';
+import { formatDate, getNextSaturday, getSeasonNameForDate } from '../../../utils/date-utils.js';
+import { replyText } from '../../../test-utils/index.js';
+import {
+  ALICE,
+  holdActivityLock,
+  readRoster,
+  seedActivity,
+  seedMembers,
+  seedSeason,
+  useTestDatabase,
+} from '../../../test-utils/database.js';
 
-// Deliberately do NOT `vi.mock('../../../services/mutex.js')` here. Every other
-// registration/leave test (registration-handler.test.ts, leave-handler.test.ts,
-// with-fresh-calendar-event.test.ts, and createTestBot itself) mocks withMutex as a
-// no-op that just runs the callback immediately — that's the right simplification
-// for testing business logic, but it means none of those tests ever exercise the
-// actual queueing behaviour. This file drives handleRegistration with the REAL
-// withMutex so we can verify the full command-handler flow genuinely depends on it
-// to serialize same-day writes and lets different-day writes run independently.
-// See TODO.md: "withMutex 鎖跟報名/請假的完整 command handler 流程沒有整合測試驗證併發情境".
-vi.mock('../../../services/notion/calendar-repository.js');
-vi.mock('../../../services/db/season-repository.js');
-vi.mock('../../../services/notion/people-repository.js');
-vi.mock('../target-resolver.js');
+// 同一天的寫入靠活動的列鎖排隊（ADR 0028）。這裡直接叫 handler，沒有 entry gate 的號碼牌，
+// 所以請求真的同時打到資料庫。
 vi.mock('../../../services/line/reply-service.js');
 vi.mock('../../../utils/logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-// Keep the real date-utils implementations (so getCurrentSeasonName / formatDate
-// behave normally), but wrap getNextSaturday in a spy so the "independent keys"
-// test can force two different event dates without depending on real wall-clock
-// timing (there's exactly one real "next Saturday" at any given instant).
-vi.mock('../../../utils/date-utils.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../utils/date-utils.js')>();
-  return { ...actual, getNextSaturday: vi.fn(actual.getNextSaturday) };
-});
 
-function makeEvent(userId: string) {
-  return {
-    replyToken: `token-${userId}`,
-    message: { text: '@Dobby +1', mention: { mentionees: [] } },
-    source: { userId },
-  };
+useTestDatabase();
+
+const date = formatDate(getNextSaturday());
+
+function makeEvent(userId: string, text = '@Dobby +1') {
+  return { replyToken: `token-${userId}`, message: { text, mention: { mentionees: [] } }, source: { userId } };
 }
 
-function baseSeason(overrides: Partial<Awaited<ReturnType<typeof seasonRepo.findByName>>> = {}) {
-  return {
-    id: 1,
-    name: getCurrentSeasonName(),
-    members: [1, 2].map((memberId) => ({ memberId, name: `M${memberId}`, lineName: null })),
-    courts: 5,
-    guestFee: 200,
-    location: '',
-    weekCounts: 0,
-    courtPricePerHour: 450,
-    actualFeePerPerson: null,
-    refundPerPerson: null,
-    balance: null,
-    totalPrice: 0,
-    ...overrides,
-  } as any;
+/** 沒有季租成員的一面場：剛好 7 個零打名額。 */
+async function seedSevenSlots(): Promise<void> {
+  await seedSeason({ name: getSeasonNameForDate(date), courts: 1 });
 }
 
-/**
- * Flushes a fixed, generous number of microtask ticks. Everything standing between
- * calling handleRegistration and it reaching `withMutex` (resolveTarget,
- * seasonRepo.findByName) is a mocked, already-resolved promise — a fixed small
- * number of hops determined by the current code path, not by real time — so this is
- * deterministic across runs, unlike a real `setTimeout`-based wait.
- */
-async function flushMicrotasks(times = 20): Promise<void> {
-  for (let i = 0; i < times; i++) {
-    await Promise.resolve();
-  }
-}
-
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks();
-  vi.mocked(resolveTarget).mockImplementation(async (_target, actorUserId) =>
-    actorUserId === 'user-alice'
-      ? { memberId: 1, rosterName: 'Alice', displayName: 'Alice', resolvedVia: 'self' as const }
-      : { memberId: 2, rosterName: 'Bob', displayName: 'Bob', resolvedVia: 'self' as const },
-  );
-  vi.mocked(seasonRepo.findByName).mockResolvedValue(baseSeason());
+  await seedMembers(ALICE);
 });
 
-describe('registration concurrency (real withMutex)', () => {
-  it('serializes two near-simultaneous +1 requests for the same event date so neither write clobbers the other', async () => {
-    let guestsState: string[] = [];
-    const order: string[] = [];
-    let findByDateCallCount = 0;
-    let resolveFetchStarted!: () => void;
-    const fetchStarted = new Promise<void>((r) => {
-      resolveFetchStarted = r;
-    });
-    let releaseFirstFetch!: () => void;
-    const firstFetchGate = new Promise<void>((r) => {
-      releaseFirstFetch = r;
-    });
+describe('concurrent registrations', () => {
+  it('never oversells: 30 people at once for 7 slots leaves exactly 7, twenty times over', async () => {
+    const players = Array.from({ length: 30 }, (_, i) => `user-${i}`);
+    await seedMembers(...players.map((lineUserId) => ({ lineUserId, name: lineUserId })));
+    await seedSevenSlots();
+    await seedActivity({ date });
 
-    vi.mocked(calendarRepo.findByDate).mockImplementation(async (date: string) => {
-      findByDateCallCount++;
-      // Snapshot captured at CALL time, before any artificial delay — this simulates
-      // a query whose result is already determined but slow to come back, which is
-      // what makes this test able to catch a real lost-update bug: if withMutex ever
-      // failed to serialize these two calls, the second call's snapshot would still
-      // be the stale pre-write ([]) one, and its write would silently clobber the
-      // first call's, instead of building on top of it.
-      const snapshot = [...guestsState];
-      order.push(`findByDate-${findByDateCallCount}`);
-      if (findByDateCallCount === 1) {
-        resolveFetchStarted();
-        await firstFetchGate;
+    for (let round = 0; round < 20; round++) {
+      await query('DELETE FROM guests');
+      vi.mocked(replyMessage).mockClear();
+
+      await Promise.all(players.map((userId) => handleRegistration(makeEvent(userId), 1, false)));
+
+      expect((await readRoster(date)).guests).toHaveLength(7);
+      // 整包比對：失敗時看得到其他人收到什麼
+      const tally: Record<string, number> = {};
+      for (const [, messages] of vi.mocked(replyMessage).mock.calls) {
+        const kind = replyText(messages[0]!).slice(0, 4);
+        tally[kind] = (tally[kind] ?? 0) + 1;
       }
-      return { pageId: 'evt-1', date, absentees: [], guests: snapshot, isPaused: false, courts: null };
-    });
+      expect(tally).toEqual({ 報名成功: 7, 名額不足: 23 });
+    }
+  }, 60_000);
 
-    vi.mocked(calendarRepo.updateGuests).mockImplementation(async (_pageId: string, newGuests: string[]) => {
-      guestsState = newGuests;
-      order.push(`updateGuests:${newGuests.join(',')}`);
-    });
+  it('numbers one member’s rapid +1s 1 to 5, without a duplicate', async () => {
+    await seedSevenSlots();
+    await seedActivity({ date });
 
-    const callA = handleRegistration(makeEvent('user-alice'), 1, false);
+    await Promise.all(Array.from({ length: 5 }, () => handleRegistration(makeEvent('user-alice'), 1, false)));
 
-    // Wait until A has genuinely entered its withMutex-protected fn and is blocked
-    // inside the (gated) first findByDate call — not just "been called".
-    await fetchStarted;
-
-    const callB = handleRegistration(makeEvent('user-bob'), 1, false);
-
-    // Give B's own chain (resolveTarget -> seasonRepo.findByName -> withMutex(date))
-    // plenty of microtask ticks to run and reach withMutex.
-    await flushMicrotasks();
-
-    // B must still be queued behind A at this point: its own findByDate must not
-    // have run yet. If this ever becomes 2 here, either the handler stopped wrapping
-    // the read-modify-write in withMutex, or something changed the lock key so the
-    // two calls no longer share it.
-    expect(findByDateCallCount).toBe(1);
-
-    releaseFirstFetch();
-    await callA;
-    await callB;
-
-    expect(calendarRepo.updateGuests).toHaveBeenCalledTimes(2);
-    expect(order).toEqual([
-      'findByDate-1',
-      'updateGuests:Alice的朋友',
-      'findByDate-2',
-      'updateGuests:Alice的朋友,Bob的朋友',
-    ]);
-    expect(guestsState).toEqual(['Alice的朋友', 'Bob的朋友']);
+    expect((await readRoster(date)).guests).toEqual([1, 2, 3, 4, 5].map((seq) => ['Alice', seq]));
   });
 
-  it('does not block a request for a different event date behind one still in flight', async () => {
-    const DATE_A = '2026-05-09';
-    const DATE_B = '2026-05-16';
+  it('cancels the highest numbers first, whatever order the rows were added in', async () => {
+    await seedMembers({ name: 'Bob' });
+    await seedSevenSlots();
+    await seedActivity({ date, guests: [['Alice', 3], ['Bob'], ['Alice', 1], ['Alice', 2]] });
 
-    let resolveFetchStartedA!: () => void;
-    const fetchStartedA = new Promise<void>((r) => {
-      resolveFetchStartedA = r;
+    await handleRegistration(makeEvent('user-alice', '@Dobby -2'), -2, false);
+
+    expect((await readRoster(date)).guests).toEqual([['Bob', 1], ['Alice', 1]]);
+  });
+
+  it('does not block a write for another date behind one that is waiting', async () => {
+    await seedActivity({ date: '2026-05-09' });
+    await seedActivity({ date: '2026-05-16' });
+    const release = await holdActivityLock('2026-05-09');
+    const add = (day: string) =>
+      changeByDate(
+        { date: day, memberId: 1, deadline: Date.now() + 5_000, onLocked: () => {} },
+        () => ({ change: { type: 'addGuests' as const, count: 1 } }),
+      );
+
+    let firstDone = false;
+    const first = add('2026-05-09').then(() => {
+      firstDone = true;
     });
-    let releaseGateA!: () => void;
-    const gateA = new Promise<void>((r) => {
-      releaseGateA = r;
-    });
+    await add('2026-05-16');
 
-    vi.mocked(dateUtils.getNextSaturday)
-      .mockReturnValueOnce(new Date(Date.UTC(2026, 4, 9)))
-      .mockReturnValueOnce(new Date(Date.UTC(2026, 4, 16)));
+    expect(firstDone).toBe(false);
+    expect((await readRoster('2026-05-16')).guests).toEqual([['Alice', 1]]);
 
-    vi.mocked(calendarRepo.findByDate).mockImplementation(async (date: string) => {
-      if (date === DATE_A) {
-        resolveFetchStartedA();
-        await gateA;
-        return { pageId: 'evt-A', date, absentees: [], guests: [], isPaused: false, courts: null };
-      }
-      return { pageId: 'evt-B', date, absentees: [], guests: [], isPaused: false, courts: null };
-    });
-    vi.mocked(calendarRepo.updateGuests).mockResolvedValue(undefined);
-
-    let aSettled = false;
-    const callA = handleRegistration(makeEvent('user-alice'), 1, false);
-    void callA.finally(() => {
-      aSettled = true;
-    });
-
-    // Wait until A is genuinely blocked mid-flight on DATE_A's (gated) findByDate call.
-    await fetchStartedA;
-
-    const callB = handleRegistration(makeEvent('user-bob'), 1, false);
-    await callB;
-
-    // B targets a different event date and must complete while A is still stuck —
-    // proving the two dates don't share a lock. If someone ever changed the lock key
-    // to something coarser than the event date, this would start failing (B would
-    // hang until A's gate is released).
-    expect(aSettled).toBe(false);
-    expect(calendarRepo.updateGuests).toHaveBeenCalledWith('evt-B', ['Bob的朋友']);
-
-    releaseGateA();
-    await callA;
-    expect(calendarRepo.updateGuests).toHaveBeenCalledWith('evt-A', ['Alice的朋友']);
+    await release();
+    await first;
+    expect((await readRoster('2026-05-09')).guests).toEqual([['Alice', 1]]);
   });
 });

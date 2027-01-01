@@ -17,7 +17,7 @@ description: dobby 改動完成後的收尾流程：判斷要不要 review → �
 | 改動 | 處理 |
 |---|---|
 | 純文件、typo、只補測試、開發工具（scripts／.claude） | 不派 review，跳到第 4 步，自己跑 `/doc-sync` 清單 |
-| 碰到 `src/services/mutex.ts`、`entry-gate`、`src/commands/registration/**`、`with-fresh-calendar-event`、容量／名額計算 | 派 `reviewer`，`model: "opus"`（競態與名額算錯的代價高） |
+| 碰到 `src/services/db/activity-repository.ts`、`entry-gate`、`src/commands/registration/**`（含 `write-activity.ts`）、容量／名額計算 | 派 `reviewer`，`model: "opus"`（競態與名額算錯的代價高） |
 | 其他功能等級改動（新指令、repository 方法、Flex 卡等） | 派 `reviewer`（Sonnet，不用傳 model） |
 
 ## 3. 派一個 review agent（程式審查＋文件同步合併）

@@ -72,7 +72,7 @@ Spots are calculated automatically from the week's court count, season members a
 
 <img src="docs/images/owe-card.png" alt="Unpaid members card" width="300" align="right">
 
-One command lists every member who hasn't paid yet ☠️, read straight from Notion. The "Payment info" button at the bottom brings up the payment methods.
+One command lists every member who hasn't paid yet ☠️, read straight from the database. The "Payment info" button at the bottom brings up the payment methods.
 
 When everyone has paid, the card switches to a green "All paid".
 
@@ -99,24 +99,22 @@ flowchart LR
     U[LINE group] -- "@Dobby commands / buttons" --> L[LINE Platform]
     L -- webhook --> CF[Cloudflare Tunnel]
     CF --> A["Dobby<br/>Express + TypeScript<br/>(Docker on Raspberry Pi)"]
-    A -- repository --> N[(Notion<br/>bookkeeping / sign-ups)]
-    A -- repository --> D[(Postgres<br/>announcements / payment methods)]
+    A -- repository --> D[(Postgres<br/>bookkeeping / sign-ups)]
     A -- "reply (Flex cards)" --> L
     GH[GitHub push] -- auto deploy --> A
     P[GitHub Pages] -. card images .-> L
 ```
 
-- **Notion as the database**: it reuses the group's existing bookkeeping data. All reads and writes go through `src/services/notion/*-repository.ts`. Announcements and payment methods have already moved to Postgres (`src/services/db/`); the rest is being migrated.
+- **Postgres as the database**: the data was imported from the Notion workspace the group used for bookkeeping. All reads and writes go through `src/services/db/*-repository.ts`.
 - **Self-hosted**: runs on a Raspberry Pi at home, exposed through Cloudflare Tunnel, so no router ports are opened. Every push to `main` deploys automatically.
 - **Card images** are hosted on GitHub Pages and published by GitHub Actions.
 
 ## Technical highlights
 
-- **No overbooking under concurrent sign-ups**: read → compute → write operations such as sign-ups and leaves take a mutex keyed by the session date, so two people tapping +1 at once can't overbook.
-- **Working within Notion's rate limit**: Notion handles roughly 3 requests per second, so batch operations are spaced out with delays.
+- **No overbooking under concurrent sign-ups**: read → compute → write operations such as sign-ups and leaves run in a transaction that locks that session's activity row, so two people tapping +1 at once can't overbook.
 - **Reply only, never push**: LINE's free plan caps push messages each month, so every command is answered with the webhook's replyToken.
-- **Easy-to-write tests**: `createTestBot` simulates a group message in one line and asserts on Dobby's reply and the Notion calls.
-- **Traceable events**: a built-in `/logs` page shows, per request, the purpose and duration of every Notion call.
+- **Easy-to-write tests**: `createTestBot` simulates a group message in one line and asserts on Dobby's reply and what ended up in the database.
+- **Traceable events**: a built-in `/logs` page shows, per request, the purpose and duration of every database call.
 - **Documented decisions**: major design trade-offs are written up as [ADRs](docs/adr/), and rejected proposals are [recorded too](docs/rejected-proposals.md) (in Chinese).
 
 ## Docs and development

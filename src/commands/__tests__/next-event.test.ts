@@ -2,13 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createTestBot } from '../../test-utils/create-test-bot.js';
 import { replyText } from '../../test-utils/index.js';
 import { cardHeroSummary } from '../registration/__tests__/card-nav.js';
-import * as mutex from '../../services/mutex.js';
-import { ALICE, BOB, seedActivity, seedEventSeason, seedMembers, useTestDatabase } from '../../test-utils/database.js';
+import { ALICE, BOB, holdActivityLock, seedActivity, seedEventSeason, seedMembers, useTestDatabase } from '../../test-utils/database.js';
 import { formatDate, getNextSaturday } from '../../utils/date-utils.js';
 
-vi.mock('../../services/notion/notion-fetch.js');
 vi.mock('../../config/line.js');
-vi.mock('../../services/mutex.js');
 
 useTestDatabase();
 beforeEach(async () => {
@@ -18,7 +15,7 @@ beforeEach(async () => {
 });
 
 describe('next-event', () => {
-  it('shows members the same card as admins, with nothing else when no task is pending', async () => {
+  it('shows members the same card as admins, with nothing else', async () => {
     const bot = createTestBot();
     const messages = await bot.run('@Dobby next', { userId: 'user-alice' });
 
@@ -27,28 +24,15 @@ describe('next-event', () => {
     expect(cardHeroSummary((messages[0] as any).contents).title).toBe('本週打球');
   });
 
-  it('adds a separate text warning after the unchanged card while registrations for the date are pending', async () => {
+  it('answers without waiting while the activity row is locked for a write', async () => {
     const bot = createTestBot();
-    vi.mocked(mutex.pendingTaskCount).mockReturnValue(3);
-    const messages = await bot.run('@Dobby next', { userId: 'user-alice' });
+    const release = await holdActivityLock(formatDate(getNextSaturday()));
 
-    // The card stays the first message, identical to the weekly push (ADR 0011).
-    expect(messages).toHaveLength(2);
+    const messages = await bot.run('@Dobby next', { userId: 'user-alice' });
+    await release();
+
+    expect(messages).toHaveLength(1);
     expect(messages[0]?.type).toBe('flex');
-    expect(replyText(messages[1])).toContain('還有 3 筆報名／請假正在處理');
-    expect(replyText(messages[1])).toContain('不要重複操作');
-    // Counted on the event-date key that withFreshCalendarEvent locks.
-    expect(mutex.pendingTaskCount).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
-  });
-
-  it('warns when a task was pending before the read even if it finished during it', async () => {
-    const bot = createTestBot();
-    // Before the read: 1 pending (the card may not reflect it); after: settled.
-    vi.mocked(mutex.pendingTaskCount).mockReturnValueOnce(1).mockReturnValue(0);
-    const messages = await bot.run('@Dobby next', { userId: 'user-alice' });
-
-    expect(messages).toHaveLength(2);
-    expect(replyText(messages[1])).toContain('還有 1 筆');
   });
 
   it('shows the same status card as the weekly push for admin without query params', async () => {
