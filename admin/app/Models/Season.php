@@ -38,11 +38,11 @@ class Season extends Model
      */
     public function isInUse(): bool
     {
-        // 匯入的舊名稱可能不是這個格式（正式資料有 2023-Q4-2），對不到日期，一律當成用過、不給改
-        if (! preg_match('/^(20\d{2})-Q([1-4])$/', $this->getOriginal('name'), $match)) {
+        // 匯入的舊名稱對不到日期，一律當成用過、不給改
+        $start = $this->quarterStart();
+        if ($start === null) {
             return true;
         }
-        $start = CarbonImmutable::create((int) $match[1], ((int) $match[2] - 1) * 3 + 1, 1);
 
         return $this->seasonMembers()->exists()
             || Transaction::query()->where('season_id', $this->id)->exists()
@@ -50,6 +50,36 @@ class Season extends Model
                 ->where('season_id', $this->id)
                 ->orWhere(fn ($query) => $query->where('date', '>=', $start)->where('date', '<', $start->addMonths(3)))
                 ->exists();
+    }
+
+    /** 名稱對應的季度第一天（2027-Q2 → 2027-04-01）。匯入的舊名稱可能不是這個格式（正式資料有 2023-Q4-2），回 null。 */
+    public function quarterStart(): ?CarbonImmutable
+    {
+        if (! preg_match('/^(20\d{2})-Q([1-4])$/', $this->getOriginal('name'), $match)) {
+            return null;
+        }
+
+        return CarbonImmutable::create((int) $match[1], ((int) $match[2] - 1) * 3 + 1, 1);
+    }
+
+    /**
+     * 這一季的每個星期六；名稱對不到季度時是空的。
+     *
+     * @return list<CarbonImmutable>
+     */
+    public function saturdays(): array
+    {
+        $start = $this->quarterStart();
+        if ($start === null) {
+            return [];
+        }
+        $end = $start->addMonths(3);
+        $days = [];
+        for ($day = $start->isSaturday() ? $start : $start->next(CarbonInterface::SATURDAY); $day < $end; $day = $day->addWeek()) {
+            $days[] = $day;
+        }
+
+        return $days;
     }
 
     public function members(): BelongsToMany
