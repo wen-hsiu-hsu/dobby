@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# git pre-commit hook：Claude Code 的 agent commit 時，先跑慣例檢查、型別檢查和測試，失敗就擋下。
+# git 在 commit 所在的 checkout（含 worktree）根目錄執行它，所以檢查的一定是要 commit 的那份程式。
+# 使用者自己手動 commit 不檢查（只有 Claude Code 的 Bash 帶 CLAUDECODE=1）。
+# 由 package.json 的 prepare（npm ci 時）設定 core.hooksPath=.githooks 啟用。
+[ "$CLAUDECODE" = 1 ] || exit 0
+
+# 已暫存或未暫存的改動裡有程式、測試或建置設定才檢查；只改 docs/、TODO.md 等直接放行
+git status --porcelain | grep -qE ' (src/|scripts/|package(-lock)?\.json|tsconfig|vitest\.config)' || exit 0
+
+# git 為 hook 設的 GIT_INDEX_FILE 等變數會干擾測試裡另外跑的 git
+unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE
+
+if [ ! -d node_modules ]; then
+  echo "commit 前檢查失敗：$PWD 沒有 node_modules，型別檢查和測試跑不了。先在這裡 npm ci 再 commit。" >&2
+  exit 1
+fi
+
+if ! conv_out=$(bash scripts/check-conventions.sh 2>&1); then
+  echo "commit 前檢查失敗：違反專案慣例，先修正再 commit。" >&2
+  echo "$conv_out" >&2
+  exit 1
+fi
+
+if ! tsc_out=$(npx tsc --noEmit 2>&1); then
+  echo "commit 前檢查失敗：型別檢查沒過，先修正再 commit。" >&2
+  echo "$tsc_out" | head -40 >&2
+  exit 1
+fi
+
+# logs.test.ts 有已知的偶發逾時（TODO.md），失敗先重跑一次，兩次都失敗才擋
+if ! test_out=$(bash scripts/test-brief.sh 2>&1) && ! test_out=$(bash scripts/test-brief.sh 2>&1); then
+  echo "commit 前檢查失敗：測試沒過，先修正再 commit。（工作區所有改動都算在內；若失敗來自這次不 commit 的改動，請告知使用者由他決定）" >&2
+  echo "$test_out" | head -80 >&2
+  exit 1
+fi
