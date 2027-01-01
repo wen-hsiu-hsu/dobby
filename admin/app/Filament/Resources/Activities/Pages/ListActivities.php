@@ -62,6 +62,8 @@ class ListActivities extends ListRecords
                         ->label('打球暫停的星期六')
                         ->options(fn (Get $get): array => self::saturdayOptions(Season::find($get('season_id'))))
                         ->disableOptionWhen(fn (Get $get, string $value): bool => array_key_exists($value, self::existingTypes(Season::find($get('season_id')))))
+                        // 停用的選項也收：勾了之後才被別人建起來的日期，送出時照樣略過，不要整批擋下
+                        ->in(fn (Get $get): array => array_keys(self::saturdayOptions(Season::find($get('season_id')))))
                         ->columns(['default' => 2])
                         ->live()
                         ->visible(fn (Get $get): bool => filled($get('season_id'))),

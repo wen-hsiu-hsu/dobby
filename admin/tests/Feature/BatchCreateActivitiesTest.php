@@ -197,6 +197,33 @@ class BatchCreateActivitiesTest extends TestCase
         $this->assertDatabaseHas('activities', ['date' => '2027-04-03', 'type' => '打球暫停', 'season_id' => $season->id]);
     }
 
+    public function test_a_checked_date_created_elsewhere_before_submitting_is_skipped_not_rejected(): void
+    {
+        $season = $this->season('2027-Q2');
+
+        $page = Livewire::test(ListActivities::class)
+            ->mountAction('batchCreate')
+            ->setActionData(['paused' => ['2027-04-10']]);
+        // 視窗開著時，另一位管理員先建了這一天
+        $this->activity('2027-04-10', ['note' => '別人建的']);
+
+        $page->callMountedAction()
+            ->assertHasNoActionErrors()
+            ->assertNotified('新增 12 場、略過 1 場');
+        $this->assertDatabaseHas('activities', ['date' => '2027-04-10', 'type' => '打球', 'note' => '別人建的', 'season_id' => null]);
+        $this->assertSame($season->id, Activity::query()->whereDate('date', '2027-04-03')->value('season_id'));
+    }
+
+    public function test_a_date_outside_the_season_is_rejected(): void
+    {
+        $season = $this->season('2027-Q2');
+
+        Livewire::test(ListActivities::class)
+            ->callAction('batchCreate', data: ['season_id' => $season->id, 'paused' => ['2027-07-03']])
+            ->assertHasActionErrors(['paused.0']);
+        $this->assertDatabaseCount('activities', 0);
+    }
+
     public function test_running_it_twice_creates_nothing_the_second_time(): void
     {
         $season = $this->season('2027-Q2');
