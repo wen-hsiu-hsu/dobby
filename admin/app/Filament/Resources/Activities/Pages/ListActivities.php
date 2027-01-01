@@ -49,9 +49,12 @@ class ListActivities extends ListRecords
                         ->label('季度')
                         ->options(fn (): array => self::datedSeasons()->pluck('name', 'id')->all())
                         // 已經結束的季度不預選：匯入的舊資料可能有整季沒活動列，預選到會建在過去
-                        ->default(fn (): ?int => self::datedSeasons()
-                            ->first(fn (Season $season): bool => $season->quarterStart()->addMonths(3)->isFuture()
-                                && self::existingTypes($season) === [])?->id)
+                        ->default(fn (): ?int => self::datedSeasons()->first(function (Season $season): bool {
+                            $end = $season->quarterStart()->addMonths(3);
+
+                            return $end->isFuture() && ! Activity::query()
+                                ->where('date', '>=', $season->quarterStart())->where('date', '<', $end)->exists();
+                        })?->id)
                         ->required()
                         ->live()
                         ->afterStateUpdated(fn (Set $set) => $set('paused', [])),

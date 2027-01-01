@@ -76,6 +76,29 @@ class BatchCreateActivitiesTest extends TestCase
             ->assertActionDataSet(['season_id' => $q1->id]);
     }
 
+    public function test_a_season_with_only_a_non_saturday_activity_counts_as_having_activities(): void
+    {
+        $this->season('2027-Q2');
+        $this->activity('2027-05-14');
+
+        Livewire::test(ListActivities::class)
+            ->mountAction('batchCreate')
+            ->assertActionDataSet(['season_id' => null]);
+    }
+
+    public function test_switching_the_season_clears_the_checked_saturdays(): void
+    {
+        $q2 = $this->season('2027-Q2');
+        $q3 = $this->season('2027-Q3');
+
+        Livewire::test(ListActivities::class)
+            ->mountAction('batchCreate')
+            ->setActionData(['season_id' => $q2->id, 'paused' => ['2027-04-03']])
+            ->setActionData(['season_id' => $q3->id])
+            ->assertActionDataSet(['paused' => []])
+            ->assertMountedActionModalSee('07/03');
+    }
+
     public function test_no_season_is_preselected_when_every_season_has_activities(): void
     {
         $this->season('2027-Q1');
