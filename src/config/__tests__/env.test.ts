@@ -4,11 +4,6 @@ import { refinedEnvSchema } from '../env.js';
 const required = {
   LINE_CHANNEL_SECRET: 'secret',
   LINE_CHANNEL_ACCESS_TOKEN: 'token',
-  NOTION_API_KEY: 'key',
-  NOTION_DB_USERS: 'users',
-  NOTION_DB_CALENDAR: 'calendar',
-  NOTION_DB_PEOPLE: 'people',
-  NOTION_DB_SEASON: 'season',
   LOGS_ACCESS_TOKEN: 'logs',
   DATABASE_URL: 'postgres://localhost/dobby',
 };

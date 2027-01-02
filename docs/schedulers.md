@@ -93,7 +93,7 @@
 **實作：** `src/schedulers/ai-context-refresh.ts`。結果放進 prompt 的樣子見 [ai.md](ai.md#群組近況與假日)。
 
 - 群組近況：`getEventOccupancy(下週六)`，跟 `next` 用同一個 helper，查 Postgres。
-- 假日：新北市政府假日 API（`data.ntpc.gov.tw`，端點在 `src/services/ai/holidays.ts`），是 LINE、Notion、Cloudflare 以外唯一的外部 API，逾時 10 秒。
+- 假日：新北市政府假日 API（`data.ntpc.gov.tw`，端點在 `src/services/ai/holidays.ts`），是 LINE、Cloudflare 以外唯一的外部 API，逾時 10 秒。
   - 一定要帶 `size=1000`，預設一頁 30 筆，只拿得到 1～3 月。
   - 篩選在程式裡做：`$filter` 加中文條件會被防火牆擋下。
   - 被擋時回的是 HTTP 200 加 HTML 頁面，所以回應一定要解析成 JSON 陣列才算成功。

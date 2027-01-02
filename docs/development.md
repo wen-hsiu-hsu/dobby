@@ -21,14 +21,12 @@ npm run dev
 
 服務在 `http://localhost:3000` 啟動。
 
-**開發和測試直接用正式的 Notion 資料**：本機 `.env` 的 `NOTION_*` 跟正式環境指向同一組資料庫，不另外建開發用的 DB（這是既定決定）。所以本機測報名、請假時寫進去的都是真的資料，測完要自己改回來。
+**本機的資料庫是正式資料的副本**：本機 `db` 的內容是最近一次匯入的正式資料（見下方「資料庫與後台」），本機測報名、請假和成員記錄（[`members`](members.md)）只會寫進這份副本，不會影響正式環境。自己建的測試資料測完要刪掉，別人接著用這份副本時才不會看到。
 
 **本機 `.env` 一律用測試 LINE channel 和測試群組 ID，不要放正式 channel 的值**，有兩個原因：
 
 - 本機啟動時一樣會開排程（`src/index.ts` 的 `startWeeklyPush()`／`startDisplayNameUpdate()` 不看 `NODE_ENV`）。如果本機剛好在週日 09:00 開著，`DOBBY_GROUP_IDS` 又是正式群組，正式群組會收到第二份週報，也會多用掉正式 channel 的 push 額度。
 - 一個 channel 只能設一個 Webhook URL，拿正式 channel 接 ngrok 會把正式 bot 的流量整個搶走。
-
-報名、請假和成員記錄（[`members`](members.md)）都寫在本機的 Postgres，不會動到正式資料。
 
 ## 用 Docker + ngrok 本地開發（固定網址接真實 LINE）
 
@@ -68,9 +66,9 @@ Flex 卡片的圖片在本機開發時一樣讀正式的 GitHub Pages（`src/con
 
 `app` 在 dev 模式（`NODE_ENV=development`）只會把 log 印到 console，不會寫進 `logs/` 資料夾（見 `src/utils/logger.ts` 的 `isDev` 分支），所以 `/logs` 頁面在這個 flow 下看不到即時新進的 log，只能看到已經存在 `logs/` 資料夾裡的歷史檔案。
 
-## 資料庫與後台（Notion 遷移中）
+## 資料庫與後台
 
-`migration/hetzner` 分支把資料搬到 Postgres，後台是 `admin/` 的 Laravel＋Filament（[ADR 0026](adr/0026-postgres-filament-on-hetzner.md)）。schema 由 `admin/database/migrations/` 管，bot 不改 schema；`db/schema.sql` 是它的 dump，給不裝 PHP 的地方建表用。本機不用裝 PHP 或 psql，全部在 docker 裡跑。bot 讀寫的資料都在這個資料庫（[architecture.md](architecture.md#postgres-資料層)），不讀寫 Notion。把 Notion 的資料匯進來並對帳，見 [`scripts/migrate-from-notion/README.md`](../scripts/migrate-from-notion/README.md)。
+資料存在 Postgres，後台是 `admin/` 的 Laravel＋Filament（[ADR 0026](adr/0026-postgres-filament-on-hetzner.md)）。schema 由 `admin/database/migrations/` 管，bot 不改 schema；`db/schema.sql` 是它的 dump，給不裝 PHP 的地方建表用。本機不用裝 PHP 或 psql，全部在 docker 裡跑。bot 讀寫的資料都在這個資料庫（[architecture.md](architecture.md#postgres-資料層)）。切換前把 Notion 的正式資料匯進來並對帳，見 [`scripts/migrate-from-notion/README.md`](../scripts/migrate-from-notion/README.md)。
 
 第一次（在 repo 根目錄）：
 
@@ -122,10 +120,6 @@ dc up -d db admin
 |------|------|------|
 | `LINE_CHANNEL_SECRET` | ✅ | LINE channel secret |
 | `LINE_CHANNEL_ACCESS_TOKEN` | ✅ | LINE channel access token |
-| `NOTION_API_KEY` | ✅ | Notion Integration token |
-| `NOTION_DB_CALENDAR` | ✅ | 行事曆資料庫 ID |
-| `NOTION_DB_PEOPLE` | ✅ | 人員清單資料庫 ID |
-| `NOTION_DB_SEASON` | ✅ | 季租承租紀錄資料庫 ID |
 | `DATABASE_URL` | ✅ | bot 用的 Postgres 連線字串 |
 | `LOGS_ACCESS_TOKEN` | ✅ | `/logs` 存取用的共享密鑰，需帶 `Authorization: Bearer <token>` 或 `?token=` query string 才能查看 |
 | `PORT` | ❌ | 伺服器 port（預設 `3000`，須為正整數，非數字字串會讓服務啟動失敗） |
@@ -148,7 +142,7 @@ dc up -d db admin
 | `AI_TOTAL_DEADLINE_MS` | ❌ | 一則事件整條 AI 路徑的時限（毫秒），含備用模型，預設 `20000` |
 | `AI_STATE_PATH` | ❌ | AI [狀態檔](ai.md#狀態檔)路徑，預設 `/app/data/dobby-ai-state.json`。不用 Docker 跑 `npm run dev` 又開 AI 時設成 `data/dobby-ai-state.json`（`/app` 在本機不存在） |
 
-Notion 資料庫 ID 可從 Notion 頁面 URL 取得（32 字元的 UUID）。
+`.env.example` 裡的 `NOTION_*` 只有匯入腳本 `scripts/migrate-from-notion/` 用，bot 不讀。
 
 填好 `CF_ACCOUNT_ID`、`CF_AI_API_TOKEN` 後可以用 `npx tsx scripts/ai-smoke.ts` 實打一次 Workers AI 確認設定（只呼叫 Cloudflare，用法見檔頭註解）。
 
@@ -231,9 +225,3 @@ docker run -p 3000:3000 --env-file .env dobby
 4. 在 `src/commands/command-router.ts` 新增路由
 5. 決定這個指令要不要列進 `@Dobby command` 的指令清單卡（`src/commands/command-list-card.ts`，卡片本身跟 altText 兩處都要加），若列的話是否為管理員限定（管理員限定指令只放在 `isAdmin === true` 才加上的章節裡，一般成員完全看不到）。`command-list.test.ts` 斷言了卡片上完整的按鈕清單，加一列要同步改測試；需要新圖示的話加進 `scripts/generate-flex-icons.mjs` 產生 PNG、在 `src/config/flex-assets.ts` 的 `FLEX_ICONS` 加上檔名，而且圖示要先推上 `main`、GitHub Pages 發布完成，程式才能部署
 6. 更新 `docs/commands.md`
-
-## Notion Rate Limit
-
-Notion API 限制約 3 req/s。設計 Notion 查詢時注意：
-- 避免不必要的查詢
-- 需要快速回應的路徑使用 cache

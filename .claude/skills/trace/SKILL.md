@@ -31,5 +31,5 @@ grep -h '"reqId":"<id>"' logs/app.*.log | cut -c1-400
 ## 分析時
 
 - 下結論前先用關鍵字 grep `docs/performance-observations.md`、`TODO.md`，看是不是已知現象。
-- 時間軸裡的 Notion 呼叫目的來自 `withPurpose`，可以拿來對照是哪個 repository 函式。
+- 時間軸裡的資料庫呼叫目的來自 `withPurpose`，可以拿來對照是哪個 repository 函式。
 - 使用者這次如果貼的是帶 token 的 URL，最後提醒一句：下次只給 reqId 就好。

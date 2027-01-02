@@ -49,12 +49,11 @@ describe('query', () => {
 
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({
-      source: 'db',
-      path: 'SELECT $1::int AS n',
+      sql: 'SELECT $1::int AS n',
       requestPayload: { params: [7] },
       responsePayload: { rows: [{ n: 7 }] },
     });
-    expect(rows[1]).toMatchObject({ source: 'db', path: 'SELECT * FROM no_such_table' });
+    expect(rows[1]).toMatchObject({ sql: 'SELECT * FROM no_such_table' });
     expect((rows[1] as { error?: unknown }).error).toBeDefined();
   });
 });

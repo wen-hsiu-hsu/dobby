@@ -70,8 +70,8 @@ describe('blocksToSections', () => {
   });
 });
 
-// 匯入寫出的 markdown 跟原本的 Notion 區塊不是一對一，這些情況解析端只能擇一。
-// 跟讀 Notion 時不一樣的地方寫在每個測試裡。
+// 匯入寫出的 markdown 跟原本的區塊不是一對一，這些情況解析端只能擇一。
+// 跟遷移前讀區塊時不一樣的地方寫在每個測試裡。
 describe('blocksToSections on imported markdown that is ambiguous', () => {
   it('keeps the indent of a line that follows a soft break inside a toggle heading', () => {
     // 兩種區塊樹寫出同一段：toggle 標題底下的第二個子段落（原本不縮排），或同層手打縮排的段落（原本有縮排）

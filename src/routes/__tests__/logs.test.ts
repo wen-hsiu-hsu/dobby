@@ -25,20 +25,18 @@ vi.mock('../../utils/log-reader.js', () => ({
     {
       level: 30,
       time: Date.UTC(2024, 0, 1, 0, 0, 1),
-      msg: 'Notion API request',
-      method: 'GET',
-      path: '/pages/abc',
-      db: 'people',
+      msg: 'DB query',
+      sql: 'SELECT name FROM members WHERE id = $1',
+      callId: 'c-2',
       purpose: '查詢成員姓名與繳費狀態',
       reqId: 'req-2',
     },
     {
       level: 20,
       time: Date.UTC(2024, 0, 1, 0, 0, 2),
-      msg: 'Notion API request payload',
-      method: 'GET',
-      path: '/pages/abc',
-      db: 'people',
+      msg: 'DB query payload',
+      params: ['m1'],
+      callId: 'c-2',
       reqId: 'req-2',
     },
     // A fully paired LINE reply (start + debug payload + sent), simulating
@@ -138,13 +136,11 @@ describe('createLogsRouter', () => {
     expect(detail).toContain('2024-01-01 08:00:00');
   });
 
-  it('uses the Notion call purpose as the timeline step title and shows the endpoint path', async () => {
+  it('uses the database call purpose as the timeline step title and shows the SQL', async () => {
     const html = await getEventDetailHtml('req-2');
 
     expect(html).toContain('查詢成員姓名與繳費狀態');
-    // GET /pages/{id} calls carry no database ID in their path, so path is
-    // the only thing that identifies the actual endpoint hit.
-    expect(html).toContain('<span class="tl-path">GET /pages/abc</span>');
+    expect(html).toContain('<span class="tl-path">SELECT name FROM members WHERE id = $1</span>');
   });
 
   it('shows a database query as a 資料庫呼叫 step with its purpose, SQL, params and rows', async () => {
@@ -162,7 +158,6 @@ describe('createLogsRouter', () => {
     expect(html).toContain('查詢公告');
     expect(html).toContain('參數: [&quot;INTRODUCE&quot;]');
     expect(html).toContain('自我介紹內文');
-    expect(html).not.toContain('Notion API 呼叫');
 
     const { text } = await getLogsText({ reqId: 'req-db' });
     expect(text).toContain('參數: ["INTRODUCE"]');
@@ -179,10 +174,9 @@ describe('createLogsRouter', () => {
 
     expect(html).toContain('data-key="req-dberr" data-status="error"');
     expect(html).toContain('資料庫呼叫失敗');
-    expect(html).not.toContain('Notion API 失敗');
   });
 
-  it('shows a "尚無回應記錄" note for a Notion call with no captured response', async () => {
+  it('shows a "尚無回應記錄" note for a database call with no captured response', async () => {
     const html = await getEventDetailHtml('req-2');
     expect(html).toContain('尚無回應記錄');
   });
@@ -542,18 +536,18 @@ describe('createLogsRouter', () => {
   });
 
   // LOG_LEVEL=info 時沒有 debug 層的 `Routing command`／`Auto-reply lookup`。
-  // 閒聊一樣會查 USERS（有 Notion 呼叫），舊的 fallback 會把它判成指令、沒回
+  // 閒聊一樣會查成員（有資料庫呼叫），舊的 fallback 會把它判成指令、沒回
   // 覆再被標成警告；`message-handler.ts` 的 info 摘要 `Message classified`
   // 要優先於那個 fallback。
   describe('info-level message classification (Message classified summary)', () => {
     function usersLookup(reqId: string, second: number) {
       return [
-        { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, second), reqId, msg: 'Notion API request', method: 'POST', path: '/databases/users-db/query', db: 'users', purpose: '查詢使用者' },
-        { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, second + 1), reqId, msg: 'Notion API response', method: 'POST', path: '/databases/users-db/query', db: 'users', durationMs: 120 },
+        { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, second), reqId, msg: 'DB query', sql: 'SELECT * FROM members WHERE line_user_id = $1', callId: `${reqId}-m`, purpose: '查詢使用者' },
+        { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, second + 1), reqId, msg: 'DB query done', callId: `${reqId}-m`, durationMs: 3 },
       ];
     }
 
-    it('treats chat with a USERS lookup but no reply as 對話/完成, not 指令/警告', async () => {
+    it('treats chat with a member lookup but no reply as 對話/完成, not 指令/警告', async () => {
       vi.mocked(readRecentLogs).mockResolvedValueOnce([
         { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 0), type: 'message', sourceType: 'group', reqId: 'req-info-chat', msg: 'Processing event' },
         { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 1), reqId: 'req-info-chat', msg: 'Message classified', isCommand: false },
@@ -581,19 +575,6 @@ describe('createLogsRouter', () => {
       expect(text).toContain('類型: 指令');
       expect(text).toContain('狀態: 完成');
       expect(text).toContain('來自: registration');
-    });
-
-    it('keeps the old Notion-call fallback for log files written before the summary line existed', async () => {
-      vi.mocked(readRecentLogs).mockResolvedValueOnce([
-        { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 0), type: 'message', sourceType: 'group', reqId: 'req-old-info', msg: 'Processing event' },
-        ...usersLookup('req-old-info', 1),
-      ]);
-
-      const { text } = await getLogsText({ reqId: 'req-old-info' });
-
-      expect(text).toContain('類型: 指令');
-      expect(text).toContain('狀態: 警告');
-      expect(text).toContain('來自: （未知，需要 LOG_LEVEL=debug）');
     });
 
     it('treats messages ignored by message-handler (no userId / not text) as 對話/完成', async () => {
@@ -642,16 +623,14 @@ describe('createLogsRouter', () => {
     expect(html).toContain('Could not get user profile —');
   });
 
-  it('marks a non-blocking path whose Notion call hit a network error (no HTTP status) as "error", not "degraded"', async () => {
-    // notion-fetch.ts 在 fetch 本身丟錯時（DNS 失敗、連線中斷）也會記
-    // 'Notion API error'，只是沒有 status。這一步要被標成失敗，事件狀態走
-    // groupStatus() 規則 1，不能落到 'User tracking failed (non-blocking)'
-    // 的降級判斷。
+  it('marks a non-blocking path whose database call failed as "error", not "degraded"', async () => {
+    // 這一步要被標成失敗，事件狀態走 groupStatus() 規則 1，不能落到
+    // 'User tracking failed (non-blocking)' 的降級判斷。
     vi.mocked(readRecentLogs).mockResolvedValueOnce([
       { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 0), type: 'message', sourceType: 'group', reqId: 'req-neterr', msg: 'Processing event' },
-      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 1), reqId: 'req-neterr', msg: 'Notion API request', method: 'POST', path: '/databases/users/query', db: 'users' },
-      { level: 50, time: Date.UTC(2024, 0, 1, 0, 0, 2), reqId: 'req-neterr', msg: 'Notion API error', method: 'POST', path: '/databases/users/query', db: 'users', durationMs: 12, err: { type: 'TypeError', message: 'fetch failed; getaddrinfo ENOTFOUND api.notion.com' } },
-      { level: 50, time: Date.UTC(2024, 0, 1, 0, 0, 3), reqId: 'req-neterr', msg: 'User tracking failed (non-blocking)', err: { message: 'fetch failed' } },
+      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 1), reqId: 'req-neterr', msg: 'DB query', sql: 'UPDATE members SET message_count = message_count + 1', callId: 'c-net' },
+      { level: 50, time: Date.UTC(2024, 0, 1, 0, 0, 2), reqId: 'req-neterr', msg: 'DB query failed', sql: 'UPDATE members SET message_count = message_count + 1', callId: 'c-net', durationMs: 12, err: { message: 'connect ECONNREFUSED' } },
+      { level: 50, time: Date.UTC(2024, 0, 1, 0, 0, 3), reqId: 'req-neterr', msg: 'User tracking failed (non-blocking)', err: { message: 'connect ECONNREFUSED' } },
       { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 4), reqId: 'req-neterr', msg: 'LINE reply', method: 'POST', path: '/v2/bot/message/reply', sendId: 's-net' },
       { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 5), reqId: 'req-neterr', msg: 'LINE reply sent', sendId: 's-net' },
     ]);
@@ -659,9 +638,7 @@ describe('createLogsRouter', () => {
     const html = await getLogsHtml();
 
     expect(html).toContain('data-key="req-neterr" data-status="error"');
-    expect(html).toContain('Notion API 失敗');
-    expect(html).toContain('Notion API 呼叫失敗');
-    expect(html).not.toContain('Notion API 呼叫失敗 · HTTP');
+    expect(html).toContain('資料庫呼叫失敗');
     expect(html).not.toContain('尚無回應記錄');
   });
 
@@ -1086,37 +1063,34 @@ describe('createLogsRouter', () => {
       {
         level: 30,
         time: Date.UTC(2024, 0, 1, 0, 0, 0),
-        msg: 'Notion API request',
-        method: 'PATCH',
-        path: '/pages/xyz',
+        msg: 'DB query',
+        sql: 'UPDATE season_members SET paid = $1 WHERE id = $2 RETURNING *',
+        callId: 'c-json',
         purpose: '更新繳費狀態',
         reqId: 'req-json',
       },
       {
         level: 20,
         time: Date.UTC(2024, 0, 1, 0, 0, 1),
-        msg: 'Notion API request payload',
-        method: 'PATCH',
-        path: '/pages/xyz',
-        body: { properties: { Paid: { checkbox: true } } },
+        msg: 'DB query payload',
+        params: [{ checkbox: true }, 7],
+        callId: 'c-json',
         reqId: 'req-json',
       },
       {
         level: 30,
         time: Date.UTC(2024, 0, 1, 0, 0, 2),
-        msg: 'Notion API response',
-        method: 'PATCH',
-        path: '/pages/xyz',
-        durationMs: 120,
+        msg: 'DB query done',
+        callId: 'c-json',
+        durationMs: 3,
         reqId: 'req-json',
       },
       {
         level: 20,
         time: Date.UTC(2024, 0, 1, 0, 0, 3),
-        msg: 'Notion API response payload',
-        method: 'PATCH',
-        path: '/pages/xyz',
-        result: { id: 'page-xyz', archived: false },
+        msg: 'DB query rows',
+        callId: 'c-json',
+        rows: [{ id: 'page-xyz', archived: false }],
         reqId: 'req-json',
       },
     ]);
@@ -1132,46 +1106,44 @@ describe('createLogsRouter', () => {
     expect(html).toContain('<span class="json-string">"page-xyz"</span>');
   });
 
-  // 回歸測試：成功的 Notion 呼叫本來完全不顯示 note（只有失敗/無回應才
-  // 有），逼著人一定要點開才看得到「這次到底寫了什麼」。`?format=text`
-  // 精簡匯出又刻意省略展開內容，兩者疊起來會讓精簡匯出對「寫進 Notion 的
-  // 到底是哪幾筆」這類 bug完全沒用——這裡驗證成功呼叫現在也會顯示一段截斷
-  // 過的請求內容摘要，HTML 版跟 text 版都要看得到。
-  it('shows a short request-body summary in the note for a successful Notion call, in both the HTML page and the ?format=text export', async () => {
+  // 回歸測試：`?format=text` 精簡匯出刻意省略展開內容，成功的呼叫要是不顯示
+  // note，精簡匯出就看不到這次寫了什麼——這裡驗證成功呼叫也會顯示一段截斷
+  // 過的參數摘要，HTML 版跟 text 版都要看得到。
+  it('shows a short params summary in the note for a successful database call, in both the HTML page and the ?format=text export', async () => {
     const entries = [
-      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 0), msg: 'Notion API request', method: 'PATCH', path: '/pages/xyz', purpose: '更新繳費狀態', reqId: 'req-body' },
-      { level: 20, time: Date.UTC(2024, 0, 1, 0, 0, 1), msg: 'Notion API request payload', method: 'PATCH', path: '/pages/xyz', body: { properties: { Paid: { checkbox: true } } }, reqId: 'req-body' },
-      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 2), msg: 'Notion API response', method: 'PATCH', path: '/pages/xyz', durationMs: 120, reqId: 'req-body' },
+      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 0), msg: 'DB query', sql: 'UPDATE x SET paid = $1', callId: 'c-body', purpose: '更新繳費狀態', reqId: 'req-body' },
+      { level: 20, time: Date.UTC(2024, 0, 1, 0, 0, 1), msg: 'DB query payload', params: [true, 'm1'], callId: 'c-body', reqId: 'req-body' },
+      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 2), msg: 'DB query done', callId: 'c-body', durationMs: 3, reqId: 'req-body' },
     ];
     vi.mocked(readRecentLogs).mockResolvedValueOnce(entries);
     const html = await getLogsHtml();
-    expect(html).toContain('請求內容: {&quot;properties&quot;:{&quot;Paid&quot;:{&quot;checkbox&quot;:true}}}');
+    expect(html).toContain('參數: [true,&quot;m1&quot;]');
 
     vi.mocked(readRecentLogs).mockResolvedValueOnce(entries);
     const { text } = await getLogsText({ reqId: 'req-body' });
-    expect(text).toContain('請求內容: {"properties":{"Paid":{"checkbox":true}}}');
+    expect(text).toContain('參數: [true,"m1"]');
   });
 
-  it('does not add a request-body note when no request payload was captured (LOG_LEVEL=info, matching existing behavior)', async () => {
+  it('does not add a params note when no request payload was captured (LOG_LEVEL=info, matching existing behavior)', async () => {
     vi.mocked(readRecentLogs).mockResolvedValueOnce([
-      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 0), msg: 'Notion API request', method: 'PATCH', path: '/pages/xyz', purpose: '更新繳費狀態', reqId: 'req-nobody' },
-      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 1), msg: 'Notion API response', method: 'PATCH', path: '/pages/xyz', durationMs: 120, reqId: 'req-nobody' },
+      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 0), msg: 'DB query', sql: 'UPDATE x SET paid = $1', callId: 'c-nobody', purpose: '更新繳費狀態', reqId: 'req-nobody' },
+      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 1), msg: 'DB query done', callId: 'c-nobody', durationMs: 3, reqId: 'req-nobody' },
     ]);
 
     const html = await getLogsHtml();
-    expect(html).not.toContain('請求內容:');
+    expect(html).not.toContain('參數:');
   });
 
-  it('truncates a long request-body summary instead of dumping the full content into the note', async () => {
+  it('truncates a long params summary instead of dumping the full content into the note', async () => {
     const longArray = Array.from({ length: 40 }, (_, i) => `Guest${i}`);
     vi.mocked(readRecentLogs).mockResolvedValueOnce([
-      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 0), msg: 'Notion API request', method: 'PATCH', path: '/pages/xyz', purpose: '寫入活動的零打(guest)名單', reqId: 'req-long' },
-      { level: 20, time: Date.UTC(2024, 0, 1, 0, 0, 1), msg: 'Notion API request payload', method: 'PATCH', path: '/pages/xyz', body: { properties: { 零打: { multi_select: longArray.map((name) => ({ name })) } } }, reqId: 'req-long' },
-      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 2), msg: 'Notion API response', method: 'PATCH', path: '/pages/xyz', durationMs: 120, reqId: 'req-long' },
+      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 0), msg: 'DB query', sql: 'INSERT INTO guests', callId: 'c-long', purpose: '寫入活動的零打(guest)名單', reqId: 'req-long' },
+      { level: 20, time: Date.UTC(2024, 0, 1, 0, 0, 1), msg: 'DB query payload', params: longArray, callId: 'c-long', reqId: 'req-long' },
+      { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 2), msg: 'DB query done', callId: 'c-long', durationMs: 3, reqId: 'req-long' },
     ]);
 
     const { text } = await getLogsText({ reqId: 'req-long' });
-    expect(text).toContain('請求內容:');
+    expect(text).toContain('參數:');
     expect(text).toContain('…');
     // 40 個 "GuestN" 的完整 JSON 遠超過截斷長度，Guest39 不該完整出現在輸出裡
     expect(text).not.toContain('Guest39');
@@ -1259,7 +1231,7 @@ describe('createLogsRouter', () => {
   // 查詢（先列 reqId 索引，再用 reqId 換單筆詳情），而不是像原本的做法那樣
   // 得把整個 log 目錄的內容手動複製貼上。
   describe('?format=text', () => {
-    it('lists one line per reqId (index view) when no reqId is given, newest first, without any Notion payload content', async () => {
+    it('lists one line per reqId (index view) when no reqId is given, newest first, without any database payload content', async () => {
       const { status, text } = await getLogsText();
 
       expect(status).toBe(200);
@@ -1269,7 +1241,7 @@ describe('createLogsRouter', () => {
       // 由新到舊：最後一筆（req-6, 00:00:06/07）排最前面
       expect(lines[0]).toContain('req-6');
       expect(lines.at(-1)).toContain('req-1');
-      // 索引視圖不含任何完整的 Notion request/response payload 內容
+      // 索引視圖不含任何完整的資料庫 request/response payload 內容
       expect(text).not.toContain('查詢成員姓名與繳費狀態');
     });
 
@@ -1406,10 +1378,10 @@ describe('createLogsRouter', () => {
     });
 
     it('marks a successful read cache refresh as mergeable, but not a partially failed one', async () => {
-      // 真實的重載卡片前面有 Notion 呼叫的 log；標題要取排程自己的摘要行，「有新 log」輪詢的後綴比對才對得上。
+      // 真實的重載卡片前面有後端呼叫的 log；標題要取排程自己的摘要行，「有新 log」輪詢的後綴比對才對得上。
       const refresh = (reqId: string, minute: number) => [
-        { level: 30, time: Date.UTC(2024, 0, 1, 0, minute, 0), msg: 'Notion API request', method: 'POST', path: '/databases/test-db-users/query', callId: `${reqId}-1`, reqId },
-        { level: 30, time: Date.UTC(2024, 0, 1, 0, minute, 1), msg: 'Notion API response', method: 'POST', path: '/databases/test-db-users/query', callId: `${reqId}-1`, durationMs: 400, reqId },
+        { level: 30, time: Date.UTC(2024, 0, 1, 0, minute, 0), msg: 'DB query', sql: 'SELECT * FROM members', callId: `${reqId}-1`, reqId },
+        { level: 30, time: Date.UTC(2024, 0, 1, 0, minute, 1), msg: 'DB query done', callId: `${reqId}-1`, durationMs: 4, reqId },
         { level: 30, time: Date.UTC(2024, 0, 1, 0, minute, 2), msg: 'Read cache refresh complete', entries: { users: 40, people: 60 }, reqId },
       ];
       vi.mocked(readRecentLogs).mockResolvedValueOnce([
@@ -1610,8 +1582,8 @@ describe('createLogsRouter', () => {
       { level: 30, time: at(2), reqId: 'req-late-track', msg: 'LINE reply', method: 'POST', path: '/v2/bot/message/reply', sendId: 's-lt' },
       { level: 30, time: at(3), reqId: 'req-late-track', msg: 'LINE reply sent', sendId: 's-lt' },
       { level: 30, time: at(3), reqId: 'req-late-track', msg: 'Event processed', type: 'message', durationMs: 3000 },
-      { level: 30, time: at(4), reqId: 'req-late-track', msg: 'Notion API request', method: 'PATCH', path: '/pages/u1', db: 'users', callId: 'c-lt', purpose: '累加使用者發言次數' },
-      { level: 30, time: at(5), reqId: 'req-late-track', msg: 'Notion API response', method: 'PATCH', path: '/pages/u1', db: 'users', callId: 'c-lt', durationMs: 400 },
+      { level: 30, time: at(4), reqId: 'req-late-track', msg: 'DB query', sql: 'UPDATE members', callId: 'c-lt', purpose: '累加使用者發言次數' },
+      { level: 30, time: at(5), reqId: 'req-late-track', msg: 'DB query done', callId: 'c-lt', durationMs: 4 },
       { level: 20, time: at(6), reqId: 'req-late-track', msg: 'Mutex task finished', key: 'user-track-U1', queuedAhead: 0, waitMs: 0, heldMs: 900, callerTimedOut: false, fnFailed: false },
     ];
 
@@ -1629,7 +1601,7 @@ describe('createLogsRouter', () => {
         'Message classified',
         '終點 LINE 回覆已送出',
         'Event processed',
-        '累加使用者發言次數 PATCH /pages/u1',
+        '累加使用者發言次數 UPDATE members',
         'Mutex task finished',
       ]);
       // 終點不在最後一步，不能影響狀態判定（規則 3「指令沒回覆 → 警告」只看有沒有回覆）
@@ -1647,9 +1619,9 @@ describe('createLogsRouter', () => {
     });
   });
 
-  // 本機 log 裡 `Message classified` 跟緊接著的 USERS query 常是同一毫秒（例如
+  // 本機 log 裡 `Message classified` 跟緊接著的成員查詢 常是同一毫秒（例如
   // reqId c25fac）。之前 buildTimeline() 把 [...steps, ...misc] 做穩定排序，同
-  // 毫秒一律 Notion 步驟在前，畫面順序跟 log 檔相反。同毫秒要照 log 檔裡的原
+  // 毫秒一律資料庫步驟在前，畫面順序跟 log 檔相反。同毫秒要照 log 檔裡的原
   // 始順序，不是單純換成「雜項在前」。
   describe('same-millisecond ordering in the timeline', () => {
     const at = (s: number) => Date.UTC(2024, 0, 1, 0, 0, s);
@@ -1657,11 +1629,11 @@ describe('createLogsRouter', () => {
     const fileOrder = [
       { level: 30, time: at(0), type: 'message', sourceType: 'group', reqId: 'req-same-ms', msg: 'Processing event' },
       { level: 30, time: at(1), reqId: 'req-same-ms', msg: 'Message classified', isCommand: true, parsed: true, commandType: 'registration' },
-      { level: 30, time: at(1), reqId: 'req-same-ms', msg: 'Notion API request', method: 'POST', path: '/databases/users/query', db: 'users', callId: 'c-u', purpose: '查詢發話者' },
-      { level: 30, time: at(2), reqId: 'req-same-ms', msg: 'Notion API response', method: 'POST', path: '/databases/users/query', db: 'users', callId: 'c-u', durationMs: 500 },
-      { level: 30, time: at(3), reqId: 'req-same-ms', msg: 'Notion API request', method: 'GET', path: '/pages/m1', db: 'members', callId: 'c-m', purpose: '查詢成員' },
+      { level: 30, time: at(1), reqId: 'req-same-ms', msg: 'DB query', sql: 'SELECT speaker', callId: 'c-u', purpose: '查詢發話者' },
+      { level: 30, time: at(2), reqId: 'req-same-ms', msg: 'DB query done', callId: 'c-u', durationMs: 5 },
+      { level: 30, time: at(3), reqId: 'req-same-ms', msg: 'DB query', sql: 'SELECT member', callId: 'c-m', purpose: '查詢成員' },
       { level: 30, time: at(3), reqId: 'req-same-ms', msg: 'Registration handler outcome', outcome: 'ok' },
-      { level: 30, time: at(4), reqId: 'req-same-ms', msg: 'Notion API response', method: 'GET', path: '/pages/m1', db: 'members', callId: 'c-m', durationMs: 300 },
+      { level: 30, time: at(4), reqId: 'req-same-ms', msg: 'DB query done', callId: 'c-m', durationMs: 3 },
       { level: 30, time: at(5), reqId: 'req-same-ms', msg: 'LINE reply', method: 'POST', path: '/v2/bot/message/reply', sendId: 's-sm' },
       { level: 30, time: at(6), reqId: 'req-same-ms', msg: 'LINE reply sent', sendId: 's-sm' },
       { level: 30, time: at(5), reqId: 'req-same-ms', msg: 'Mutex task finished', key: '2024-01-06', queuedAhead: 0, waitMs: 0, heldMs: 10, callerTimedOut: false, fnFailed: false },
@@ -1680,8 +1652,8 @@ describe('createLogsRouter', () => {
       expect(stepTitles).toEqual([
         '起點 收到訊息',
         'Message classified',
-        '查詢發話者 POST /databases/users/query',
-        '查詢成員 GET /pages/m1',
+        '查詢發話者 SELECT speaker',
+        '查詢成員 SELECT member',
         'Registration handler outcome',
         '終點 LINE 回覆已送出',
         'Mutex task finished',

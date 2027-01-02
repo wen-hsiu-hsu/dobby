@@ -18,7 +18,7 @@
 
 搜尋框比對的是事件標題、預覽內容、`reqId`、使用者顯示名稱/userId、報名／請假的「對象」名稱、「來自」欄位，不是逐行比對 log 訊息文字。
 
-事件卡片（清單這一側）都是伺服器端一次算好、跟著頁面一起送出，切換分頁、搜尋都只是顯示/隱藏已經渲染好的區塊，不需要等瀏覽器重新整理或重新計算。**完整時間軸明細**（含展開後的 Notion/LINE payload JSON 樹）則只有預設選中的那筆事件會內嵌在初始頁面裡（最新一筆「不會被折疊」的事件，見下方「連續 R2 同步、AI 群組近況折疊成一列」；全部都可折疊時才退回最新一筆），其餘事件第一次點開時才由前端呼叫 `?detail=<reqId>` 現組現拿、插入頁面並快取起來，之後再點回同一筆不會重複打 API——7 天份量的事件裡實際只會點開其中一兩筆，先把每一筆的 JSON 樹都組好送出去很浪費（見下方「讀取範圍與載入效能」）。
+事件卡片（清單這一側）都是伺服器端一次算好、跟著頁面一起送出，切換分頁、搜尋都只是顯示/隱藏已經渲染好的區塊，不需要等瀏覽器重新整理或重新計算。**完整時間軸明細**（含展開後的資料庫/LINE payload JSON 樹）則只有預設選中的那筆事件會內嵌在初始頁面裡（最新一筆「不會被折疊」的事件，見下方「連續 R2 同步、AI 群組近況折疊成一列」；全部都可折疊時才退回最新一筆），其餘事件第一次點開時才由前端呼叫 `?detail=<reqId>` 現組現拿、插入頁面並快取起來，之後再點回同一筆不會重複打 API——7 天份量的事件裡實際只會點開其中一兩筆，先把每一筆的 JSON 樹都組好送出去很浪費（見下方「讀取範圍與載入效能」）。
 
 ## 有新 log 時的提示
 
@@ -46,11 +46,11 @@
 
 比這行更早 return 的兩種訊息各有自己的一行，在 info 層也分得出來：非文字訊息（貼圖、圖片等）記 debug 的 `Message ignored: not text`（帶 `messageType`；群組裡量大、又不需要處理，所以放 debug），來源沒有 userId 的文字訊息記 info 的 `Message ignored: no userId`（使用者會覺得 bot 沒反應，所以要在 info 看得到；刻意不用 warn，免得每一筆都被標成「警告」）。這兩種都算「對話」、狀態是「完成」。
 
-**舊 log 檔的 fallback**：加這行之前寫下的 log 沒有 `Message classified`，改看 debug 層的 `Routing command`/`Message looks like command but failed to parse`（指令；後者是已移除的解析失敗分支，實際上從沒出現過，留著比對無害）或 `Auto-reply lookup`/`Skipping auto-reply for admin`（對話）；再沒有就退而用「這個流程有沒有 Notion API 呼叫」猜。這個猜法不準——當時 `message-handler.ts` 對每則文字訊息都會查一次 Notion USERS，所以舊的 info log 檔裡，文字訊息都會被判成指令，沒回覆的閒聊還會被標成「警告」。正式環境常駐 `debug`（見 `docs/overview.md`「日誌」小節），舊檔也有 debug 行，不受影響。
+**舊 log 檔的 fallback**：加這行之前寫下的 log 沒有 `Message classified`，改看 debug 層的 `Routing command`/`Message looks like command but failed to parse`（後者是已移除的解析失敗分支，實際上從沒出現過，留著比對無害），有就算指令，沒有就算對話。
 
 ## 每個事件卡片顯示什麼
 
-列表裡每張卡片顯示：狀態圓點（綠/黃/紅）、種類標籤、標題、時間、使用者顯示名稱與 userId（有才顯示，userId 預設遮蔽，見下方）、報名／請假的「對象」（有才顯示）、內容預覽、來源、總耗時、以及重試次數/失敗種類的小標記（如果有）。
+列表裡每張卡片顯示：狀態圓點（綠/黃/紅）、種類標籤、標題、時間、使用者顯示名稱與 userId（有才顯示，userId 預設遮蔽，見下方）、報名／請假的「對象」（有才顯示）、內容預覽、來源、總耗時、以及失敗種類的小標記（如果有）。
 
 - **使用者**：觸發這次事件的人，只有 LINE 事件（有 `Processing event`）才有。userId 依序取 `message-handler.ts` 的 debug `handleMessage`（發話者）→ `Processing event detail` 的 `source.userId` → 第一筆帶 `userId` 的 log（`memberJoined` 這類 source 是群組的事件）。顯示名稱**只從同一筆 log 也帶著這個 userId 的 log 取**（目前是 `profile-service.ts` 的 `LINE get profile detail`），找不到就只顯示 userId，不會拿同一事件裡別人的名字湊——一般指令不會查 profile，所以大部分指令卡片只有 userId 沒有名字，這是預期的。排程（例如 display-name 批次更新會連續處理好幾個人）沒有單一使用者，不顯示這欄。
 - **對象**：報名／請假改到的人，來自 `registration-handler.ts`／`leave-handler.ts` 的 info log（`Registration handler outcome`／`Leave handler outcome` 成功那一行）的 `targetDisplayName`，是人員清單上的名字。log 分不出是自己報名還是管理員代報 `+1 @X`，所以自己報名時也會顯示（就是自己在人員清單上的名字，可能跟 LINE 顯示名稱不同），不會併進「使用者」的名字。對應程式碼是 `src/routes/logs.ts` 的 `groupWho()`／`groupTargetName()`。
@@ -64,7 +64,7 @@
 
 狀態不是單純看 log level 最高到哪裡，判斷順序如下（愈前面優先權愈高）：
 
-1. **失敗**：Notion API 呼叫失敗、資料庫查詢失敗（`services/db/pool.ts` 記的 `DB query failed`），或 LINE 回覆/推播失敗（一個事件回覆兩次時，任何一次失敗都算，不只看最後一次）——不論那筆失敗 log 實際記錄的 level 是 warn 還是 error，一律算失敗。Notion 這邊認的是 `notion-fetch.ts` 記的 `Notion API error`：HTTP 錯誤、錯誤回應不是 JSON（例如 proxy 回 HTML 的 502/503，`err` 記截斷後的原文）、網路錯誤（DNS 失敗、連線中斷、逾時）、成功回應的 body 讀不出來，都會記這一行。網路錯誤沒有 HTTP status，時間軸那一步只顯示「Notion API 呼叫失敗」，不帶 HTTP 碼。
+1. **失敗**：資料庫查詢失敗（`services/db/pool.ts` 記的 `DB query failed`），或 LINE 回覆/推播失敗（一個事件回覆兩次時，任何一次失敗都算，不只看最後一次）——不論那筆失敗 log 實際記錄的 level 是 warn 還是 error，一律算失敗。
 2. **失敗**：事件底下有 error/fatal 等級的 log 行，**但先逐行濾掉規則 4 表格裡的降級訊息**，再看剩下的行。例如指令處理中途丟出、沒被 handler 自己接住的例外，`handlers/event-router.ts` 會記一行 `Error handling event`，而且因為沒有回覆，要排在規則 3 前面，不然會跟「指令打錯字」一樣只顯示「警告」。濾掉降級訊息是因為 `buildMemberJoinedWelcome error, using fallback` 是 error 等級、但屬於降級（見規則 4）；濾的單位是「行」而不是「事件」——同時有 `User tracking failed (non-blocking)` 跟 `Error handling event` 的事件，後者仍然讓事件判成失敗。
 3. **警告**：看起來像指令（見上方「事件種類」），但整個流程從頭到尾沒有送出任何 LINE 回覆——通常代表打了 bot 不認得的指令（`commandType: 'unknown'`，例如 `@Dobby hello`，`command-router.ts` 直接忽略、不回覆），使用者完全沒收到反應。這種「安靜的失敗」跟真正的錯誤分開標示，方便定期檢查指令說明是不是不夠清楚。這個規則只套用在指令類事件，不套用在對話（一般聊天本來就不回覆，不該被標成警告），也不套用在 AI 召喚和插話（冷卻或模型選擇沉默是刻意的；呼叫 AI 失敗另有 warn）。
 4. **完成（有降級）**：流程仍然正常送出了回覆，但過程中出現已知的、不影響最終結果的降級訊息——目前認得五種：
@@ -84,12 +84,11 @@
 
 ## 處理過程時間軸
 
-點開一個事件，右側依時間順序畫出這個事件的完整處理過程（`stepsHeading` 依種類略有不同：訊息類是「處理過程」，排程是「執行過程」；系統類則不是固定值，依訊息各自設定——`src/routes/logs.ts` 的 `SYSTEM_EVENT_INFO` 裡，`Webhook received multiple events` 跟 `R2 not configured, log sync disabled` 用「說明」，`LINE signature validation failed` 跟其餘沒有專屬文案的 fallback 才用「發生了什麼」），每一步左側有跟等級對應的色點（綠 info、藍 debug、黃 warn、紅 error），不用點開也看得出哪一步異常。時間軸嚴格依時間排序（Notion 呼叫、其他 log、LINE 收發全部混在一起排，不是先列完所有 Notion 呼叫、再列雜項）；log 的時間只到毫秒，同一毫秒的幾步（例如 `Message classified` 跟緊接著的成員查詢）照 log 檔裡的寫入順序排。Notion 呼叫、LINE 回覆/推播這種合併成一步的，排序用的是第一行（request／「準備送出」）的時間跟位置。只有「起點」固定是第一步；標成「終點」的 LINE 回覆（一個事件回覆兩次時是最後一次）也照實際送出的時間排，不一定是最後一步——fire-and-forget 的 `trackUser`（累加發言數的 `UPDATE`）可能在回覆送出之後才完成，會排在終點後面。
+點開一個事件，右側依時間順序畫出這個事件的完整處理過程（`stepsHeading` 依種類略有不同：訊息類是「處理過程」，排程是「執行過程」；系統類則不是固定值，依訊息各自設定——`src/routes/logs.ts` 的 `SYSTEM_EVENT_INFO` 裡，`Webhook received multiple events` 跟 `R2 not configured, log sync disabled` 用「說明」，`LINE signature validation failed` 跟其餘沒有專屬文案的 fallback 才用「發生了什麼」），每一步左側有跟等級對應的色點（綠 info、藍 debug、黃 warn、紅 error），不用點開也看得出哪一步異常。時間軸嚴格依時間排序（資料庫呼叫、其他 log、LINE 收發全部混在一起排，不是先列完所有資料庫呼叫、再列雜項）；log 的時間只到毫秒，同一毫秒的幾步（例如 `Message classified` 跟緊接著的成員查詢）照 log 檔裡的寫入順序排。資料庫呼叫、LINE 回覆/推播這種合併成一步的，排序用的是第一行（request／「準備送出」）的時間跟位置。只有「起點」固定是第一步；標成「終點」的 LINE 回覆（一個事件回覆兩次時是最後一次）也照實際送出的時間排，不一定是最後一步——fire-and-forget 的 `trackUser`（累加發言數的 `UPDATE`）可能在回覆送出之後才完成，會排在終點後面。
 
-同一次 Notion API 呼叫底層會產生好幾行 log（輕量 info 摘要 + 完整內容的 debug payload，request 跟 response 各一組），LINE 回覆/推播也是「準備送出」跟「已送出/失敗」各一行；時間軸會把這些自動合併成一步：
+同一次資料庫查詢底層會產生好幾行 log（輕量 info 摘要 + 完整內容的 debug payload，查詢跟結果各一組），LINE 回覆/推播也是「準備送出」跟「已送出/失敗」各一行；時間軸會把這些自動合併成一步：
 
-- **Notion API 呼叫**：步驟標題優先顯示 `withPurpose()` 設的目的（沒有的話退回「Notion API 呼叫」），旁邊顯示實際打的 `method path`跟耗時。點擊該步驟可展開看完整的 request/response 內容——顯示成可以逐層收合/展開的 JSON 樹，超過兩層巢狀預設收合。`LOG_LEVEL` 不是 `debug` 時只記錄了摘要，展開會看到提示文字（例如「開 LOG_LEVEL=debug 才能看到完整回應內容」），不會是空白。失敗時標題不變、下方會多一塊紅色的錯誤提示（含 HTTP 狀態碼）。成功且有捕捉到請求內容（`LOG_LEVEL=debug`）時，步驟下方也會有一行「請求內容: ...」——請求 body 的 JSON 字串，截斷到 300 字元。這行不用點開就看得到，刻意只截斷請求（不含回應，回應通常只是整個頁面物件連同無關的 rollup/relation 一起回顯，才是真正占空間的來源）；`?format=text` 精簡匯出（見下方）就是靠這行才看得到「這次到底寫了什麼」，不然它會完全省略掉展開內容。
-- **資料庫呼叫**：跟 Notion 呼叫同一種步驟，標題是 `withPurpose()` 的目的（沒有的話是「資料庫呼叫」），旁邊是 SQL 和耗時。展開看參數和回傳的列（`LOG_LEVEL=debug` 才記）。
+- **資料庫呼叫**：步驟標題優先顯示 `withPurpose()` 設的目的（沒有的話退回「資料庫呼叫」），旁邊顯示 SQL 跟耗時。點擊該步驟可展開看參數和回傳的列——顯示成可以逐層收合/展開的 JSON 樹，超過兩層巢狀預設收合。`LOG_LEVEL` 不是 `debug` 時只記錄了摘要，展開會看到提示文字（例如「開 LOG_LEVEL=debug 才能看到完整回應內容」），不會是空白。失敗時標題不變、下方會多一塊紅色的「資料庫呼叫失敗」。成功且有捕捉到參數（`LOG_LEVEL=debug`）時，步驟下方也會有一行「參數: ...」——參數的 JSON 字串，截斷到 300 字元。這行不用點開就看得到，刻意只放參數、不放回傳的列（可能是整批資料）；`?format=text` 精簡匯出（見下方）就是靠這行才看得到「這次到底寫了什麼」，不然它會完全省略掉展開內容。
 - **LINE 回覆/推播**：標題是「LINE 回覆已送出/失敗」或「LINE 推播已送出/失敗」，旁邊顯示 `method path`。成功且抓得到訊息內容（`LOG_LEVEL=debug`）時，下方會有一個引用框顯示 Dobby 實際送出的訊息全文；失敗時引用框標題改成「這則訊息沒有送出」，上方另有一塊紅色的失敗原因。點擊步驟一樣可以展開看完整明細。一次 reply/push 可能包含好幾則獨立訊息（例如 `season` 指令通常一次回 3 則：一則純文字＋兩張卡片）——這種情況引用框標題會加上「（共 N 則）」，每則訊息前面也會加上 `[i/N]` 序號，避免跟「一則有很多行的長訊息」搞混；卡片預覽（列表那一側）同樣會在最前面標「（共 N 則訊息）」。`?format=text` 匯出跟 HTML 版共用同一份資料，也看得到這些標記。
 
 配對「準備送出」跟「已送出/失敗」兩行時，底層用的是呼叫當下產生的專屬 `sendId`（不是比對 `to`/`messages` 內容），所以兩個內容完全相同但不同次的呼叫不會被誤配對成同一次。`LINE reply sent` 另帶 `sentCount`：LINE 回應裡 `sentMessages` 的筆數（只記數量，不記訊息 ID）；需要 ID 的呼叫端用 `replyMessageWithIds` 取得，回應沒帶或回覆失敗時是 0。
@@ -102,9 +101,9 @@
 
 ## 其他類型 log 的通用顯示
 
-不屬於 Notion API 呼叫、資料庫呼叫或 LINE 回覆/推播的 log（例如 `handleMessage`、`Routing command`、`Registration handler outcome`／`Leave handler outcome`（報名／請假每個結束分支的決策摘要，欄位見 `docs/registration.md`「決策摘要 log」）、`Event processed` 這類事件/業務摘要 log），一樣會出現在時間軸上，不需要程式碼另外處理：步驟標題就是這筆 log 的 `msg`，除了 `level`/`time`/`msg`/`reqId`/`pid`/`hostname` 這幾個後設欄位以外的其餘欄位，會自動接在下面顯示成一行 `key: value`（值太長會截斷，滑鼠 hover 可以看到沒有截斷的完整內容）。
+不屬於資料庫呼叫或 LINE 回覆/推播的 log（例如 `handleMessage`、`Routing command`、`Registration handler outcome`／`Leave handler outcome`（報名／請假每個結束分支的決策摘要，欄位見 `docs/registration.md`「決策摘要 log」）、`Event processed` 這類事件/業務摘要 log），一樣會出現在時間軸上，不需要程式碼另外處理：步驟標題就是這筆 log 的 `msg`，除了 `level`/`time`/`msg`/`reqId`/`pid`/`hostname` 這幾個後設欄位以外的其餘欄位，會自動接在下面顯示成一行 `key: value`（值太長會截斷，滑鼠 hover 可以看到沒有截斷的完整內容）。
 
-這代表**之後新增一種 log 訊息或幫既有 log 多加一個欄位，`/logs` 頁面完全不用改**——只要程式碼裡呼叫 `logger.info({...})`/`logger.debug({...})`，畫面上就會自動有對應的顯示，不需要像 Notion 呼叫/LINE 收發那樣額外寫一份專屬的顯示邏輯。這個通用機制只是單純把值印出來，不會做欄位語意上的解讀（例如布林值就是印 `true`/`false`，物件會印成 JSON 字串），所以想要更精緻的呈現方式（自訂標題、狀態顏色）還是要走 Notion 呼叫/LINE 收發那種專屬顯示。
+這代表**之後新增一種 log 訊息或幫既有 log 多加一個欄位，`/logs` 頁面完全不用改**——只要程式碼裡呼叫 `logger.info({...})`/`logger.debug({...})`，畫面上就會自動有對應的顯示，不需要像資料庫呼叫/LINE 收發那樣額外寫一份專屬的顯示邏輯。這個通用機制只是單純把值印出來，不會做欄位語意上的解讀（例如布林值就是印 `true`/`false`，物件會印成 JSON 字串），所以想要更精緻的呈現方式（自訂標題、狀態顏色）還是要走資料庫呼叫/LINE 收發那種專屬顯示。
 
 排程事件的預覽文字（列表卡片上那行）也是靠這個通用機制：沒有 LINE 回覆/推播可以摘要時，會拿這個事件裡「最後一筆」通用 log 的訊息名稱＋欄位當預覽（例如顯示名稱批次更新結束時的 `Display name update complete` 摘要），不用為每種排程作業寫專屬的預覽文案。
 
@@ -122,7 +121,7 @@
 
 頁面底部 footer 有一個徽章，顯示目前**實際生效**的等級（例如 `debug`）——不是 `.env` 裡 `LOG_LEVEL` 設定值本身，本機開發環境不管設定值是什麼，實際生效的都會是 `debug`。徽章文字只顯示等級值本身，完整的 `LOG_LEVEL` 標籤收在滑鼠 hover 才看得到的 title 提示。等於 `debug` 時徽章用強調色，其他等級（`info`/`warn`/`error` 等）用警示色，提醒你這節講的這些內容現在看不看得到。
 
-LINE 回覆/推播的訊息全文，以及 userId 這類身分識別資訊，比照 Notion API 的 body 一樣搬到 `debug` 層記錄。正式環境常駐 `LOG_LEVEL=debug`，所以平常就看得到訊息原文；如果切到 `info`，時間軸只會看到 method/path 跟「開 `LOG_LEVEL=debug` 才能看到訊息內容」的提示——**這是刻意的分層，不是 bug**。
+LINE 回覆/推播的訊息全文，以及 userId 這類身分識別資訊，比照資料庫查詢的參數一樣搬到 `debug` 層記錄。正式環境常駐 `LOG_LEVEL=debug`，所以平常就看得到訊息原文；如果切到 `info`，時間軸只會看到 method/path 跟「開 `LOG_LEVEL=debug` 才能看到訊息內容」的提示——**這是刻意的分層，不是 bug**。
 
 `profile-service.ts` 的 `getProfile()` 現在也有一行摘要 log（`'LINE get profile'`，成功/失敗都有），沒有被時間軸特別合併/配對顯示，會以通用渲染器的樣子出現在時間軸上。
 
@@ -135,12 +134,6 @@ Footer 的 LOG_LEVEL 徽章旁邊還有一個「R2 備份」徽章，顯示 log 
 - 琥珀色「R2 備份 · `<時間>` 失敗，等待下次重試」——最近一次同步失敗，滑鼠 hover 可以看到簡短的失敗原因；不需要手動處理，下一次週期性同步（或下次 graceful shutdown）會自動重試。
 
 **這是跨執行的全域狀態，不屬於任何一個 reqId／事件，不會出現在左側的事件列表或任何分頁裡**——跟這份文件其他小節描述的「事件時間軸」是完全不同的機制，判斷邏輯也不共用「完成／降級／警告／失敗」那套 `STATUS_COLORS`/`groupStatus` 規則（雖然顏色本身有沿用同一組色票）。
-
-## 429 重試怎麼顯示
-
-Notion API 回應 429（rate limit）時程式會自動重試，同一次呼叫因此會在底層產生好幾行 request log。這些重試會被辨識成同一次呼叫、合併成**一個**時間軸步驟，標題後面會加註「· 重試 N 次」；底層記錄重試本身的那行 warn log（`Notion API rate limited, retrying`）則是獨立的一個時間軸步驟（通用渲染器顯示），不會被吃掉。
-
-「是不是同一次呼叫」看的是 `callId`：`notion-fetch.ts` 每次呼叫產生一個，這次呼叫的所有 log 行（request、request payload、response、response payload、`Notion API error`、`Notion API rate limited, retrying`）都帶同一個，429 重試沿用同一個。所以同一個事件裡兩個同時在跑、打同一路徑的呼叫（例如同一個 DB 的 query 路徑都是 `POST /databases/{id}/query`）會分成兩個步驟，不會被當成「重試 1 次」。加上 `callId` 之前寫的舊 log 沒有這個欄位，退回用 method+path 配對，這種情況仍會被誤判成重試。
 
 ## reqId 分組／排程事件的 reqId
 
@@ -176,7 +169,7 @@ R2 同步的 `uploadAllLogs()`（`src/utils/log-upload.ts`）也包在 `runWithC
 `GET /logs?format=text`（需要同一組 `LOGS_ACCESS_TOKEN`）回傳的不是網頁，是精簡的純文字，設計給 Claude Code 直接用 `curl` 抓，取代「把整段 log 手動複製貼上聊天視窗」這種做法：
 
 1. **不帶 `reqId`**：回傳最近（最多 50 筆，由新到舊）事件的索引，一行一筆：`reqId␉時間␉[種類/狀態]␉標題`。先看這份索引找出要查的 reqId。
-2. **帶 `?reqId=xxx`**：回傳那一筆事件的精簡詳情——標題、時間、耗時、狀態、使用者、對象、時間軸每一步的 `title`/`path`/`duration`/`note`/回覆內容（`body`）。Notion 呼叫步驟的 `note` 含截斷過的請求內容摘要（見上方「處理過程時間軸」的「請求內容」說明），所以看得出這一步實際寫了/查了什麼，但**刻意不含**每個步驟展開後的完整 request/response JSON（也就是「看這筆的原始 log」那份內容，尤其是回應——通常整個頁面物件連同無關的 rollup/relation 都會回顯一次）——那正是讓一次除錯動輒貼出幾百行 JSON 的來源。找不到這個 reqId（可能已超過保留期、伺服器重啟過，或不在目前查詢的 `?days=` 範圍內，預設只有 24 小時）回 404，純文字說明原因。
+2. **帶 `?reqId=xxx`**：回傳那一筆事件的精簡詳情——標題、時間、耗時、狀態、使用者、對象、時間軸每一步的 `title`/`path`/`duration`/`note`/回覆內容（`body`）。資料庫呼叫步驟的 `note` 含截斷過的參數摘要（見上方「處理過程時間軸」的「參數」說明），所以看得出這一步實際寫了/查了什麼，但**刻意不含**每個步驟展開後的完整 request/response JSON（也就是「看這筆的原始 log」那份內容，尤其是回傳的列）——那正是讓一次除錯動輒貼出幾百行 JSON 的來源。找不到這個 reqId（可能已超過保留期、伺服器重啟過，或不在目前查詢的 `?days=` 範圍內，預設只有 24 小時）回 404，純文字說明原因。
 
 平常用 `npm run trace`（`scripts/trace.sh`，Claude Code 有對應的 `/trace` skill）。token 從 `.env` 讀，用 `Authorization: Bearer` header 送，不會出現在網址或對話裡：
 ```
@@ -187,6 +180,6 @@ LOGS_URL=https://<domain> npm run trace -- 6c27ed   # 查別台，預設 http://
 ```
 直接用 curl 的話也用 header 帶 token：`curl -s -H "Authorization: Bearer $LOGS_ACCESS_TOKEN" "https://<domain>/logs?format=text&reqId=6c27ed&days=7"`。
 
-這個端點跟 HTML 版共用同一套分組邏輯（`buildEvents()`，`src/routes/logs.ts`），不是另外維護一套「哪些訊息該合併」的規則，只是省略了完整 payload 那一層。要看某一步的完整 Notion payload，還是得開瀏覽器用 HTML 版展開對應的時間軸步驟。
+這個端點跟 HTML 版共用同一套分組邏輯（`buildEvents()`，`src/routes/logs.ts`），不是另外維護一套「哪些訊息該合併」的規則，只是省略了完整 payload 那一層。要看某一步的完整 payload，還是得開瀏覽器用 HTML 版展開對應的時間軸步驟。
 
 事件詳情頁的 reqId 旁邊有一個「⧉」按鈕，點了會用目前頁面的 `token`／`days` 開新視窗直接進 `?format=text&reqId=`（等同上面第 2 種查詢），不用手動組網址、複製 token。這個 reqId 目前落在 HTML 版顯示的 `?days=` 範圍內，所以文字版一定找得到，不會 404。

@@ -1,6 +1,6 @@
 # Dobby
 
-羽球社 LINE bot。TypeScript + Express，Notion 為主要資料庫。詳細文件見 [`docs/README.md`](docs/README.md) — 不要在這裡重複那邊已有的內容。
+羽球社 LINE bot。TypeScript + Express，資料存在 Postgres，管理員用 `admin/` 的 Filament 後台改資料。詳細文件見 [`docs/README.md`](docs/README.md) — 不要在這裡重複那邊已有的內容。
 
 ## 開發前必讀
 
@@ -11,12 +11,11 @@
 ## 專案慣例
 
 - **新增指令**：`types/commands.ts` 加枚舉 → `command-parser.ts` 解析 → `commands/` 建 handler → `command-router.ts` 掛路由 → 決定是否列進指令清單卡 `command-list-card.ts`（若列出，是否為管理員限定）→ 更新 `docs/commands.md`（6 步驟，見 `docs/development.md`）。
-- **Notion 存取一律走 repository**（`src/services/notion/*-repository.ts`），不要在 handler 裡直接呼叫 Notion SDK。
-- **新增 repository 的 export 入口函式**（會被 command handler 直接呼叫的那個，不是內部 helper）要用 `withPurpose('...')`（`src/utils/request-context.ts`）包住函式本體，`/logs` 頁面的事件時間軸才看得到這次 Notion 呼叫的目的。不用改函式簽名、不用改呼叫端。理由見 `docs/adr/0005-purpose-context-layered-on-reqid.md`。
-- 上面幾條能用 grep 判斷的（`pushMessage`、Notion SDK 直接 import、`process.env`、repository export 沒包 `withPurpose`）由 `scripts/check-conventions.sh` 檢查，編輯 `.ts` 後和 commit 前的 hook 會自動跑。只轉呼叫其他已標註函式的 repository export（例如快取包裝），在 export 上一行加 `// purpose-exempt: <理由>`。
+- **資料庫存取一律走 repository**（`src/services/db/*-repository.ts`），SQL 不寫在 handler 裡。
+- **新增 repository 的 export 入口函式**（會被 command handler 直接呼叫的那個，不是內部 helper）要用 `withPurpose('...')`（`src/utils/request-context.ts`）包住函式本體，`/logs` 頁面的事件時間軸才看得到這次資料庫查詢的目的。不用改函式簽名、不用改呼叫端。理由見 `docs/adr/0005-purpose-context-layered-on-reqid.md`。
+- 上面幾條能用 grep 判斷的（`pushMessage`、`src/services/db/` 以外直接用資料庫連線、`process.env`、repository export 沒包 `withPurpose`）由 `scripts/check-conventions.sh` 檢查，編輯 `.ts` 後和 commit 前的 hook 會自動跑。只轉呼叫其他已標註函式的 repository export（例如快取包裝），在 export 上一行加 `// purpose-exempt: <理由>`。
 - **報名、請假這類「讀取 → 計算 → 寫回」放在同一個 transaction 裡，先鎖活動列**：走 `src/services/db/activity-repository.ts` 的 `changeByDate()`（`SELECT … FOR UPDATE` 鎖那一天的活動），呼叫端經 `commands/registration/write-activity.ts` 照到達順序排隊。理由見 `docs/adr/0028-row-lock-replaces-mutex.md`。
 - **環境變數只能加在 `src/config/env.ts` 的 zod schema**，缺值要 fail-fast，不要用 `?? fallback` 掩蓋。
-- Notion API 有 rate limit（~3 req/s），批次操作間要加 delay（參考 `schedulers/display-name-update.ts` 的 400ms）。
 - **回覆一律用 `replyMessage`，不用 `pushMessage`**：bot 用的是 LINE 免費方案，push 訊息每月有額度上限，而指令都是透過 webhook 觸發，用 replyToken 回覆就夠了。replyToken 用盡等邊界情況也不改用 push 補發。唯一例外是既有的 `schedulers/weekly-push.ts` 週報推播。
 
 ## 開發流程

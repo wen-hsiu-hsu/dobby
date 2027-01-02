@@ -33,10 +33,6 @@ parseCommand(text)
 
 全形字元（＋／－）在解析前統一轉換為半形。
 
-## Notion 資料層
-
-bot 已經不讀寫 Notion。`src/services/notion/` 剩 `notion-fetch.ts`、`property-helpers.ts` 兩支沒有呼叫端的底層封裝，移除 Notion 時一起刪。
-
 ## Postgres 資料層
 
 成員（LINE 帳號和名冊）、公告、付款方式、季租、活動、報名／請假和欠費都在 Postgres。SQL 只寫在 `src/services/db/`（`check-conventions.sh` 會擋）：
@@ -91,7 +87,7 @@ LINE 的 webhook 重送（redelivery）預設關閉，本專案也沒有開啟�
 
 這兩者都靠同一個 context 統一處理，**新增/修改 command handler 不需要逐一手動傳遞 `reqId`/`quoteToken`**——只要最終呼叫的是 `reply-service.ts` 的 `replyMessage`，就會自動帶上；不要繞過它直接呼叫 LINE SDK 送訊息，否則會漏掉這個機制。
 
-同一個 `request-context.ts` 還提供 `withPurpose(purpose, fn)`，疊加（不是取代）在這個 context 之上，讓 `*-repository.ts` 的函式能幫自己的 Notion API 呼叫和資料庫查詢標上「打的目的」，`/logs` 頁面的處理過程時間軸會用這個欄位把一組 `reqId` 的呼叫鏈顯示成「目的 → method/db」的敘事。設計理由（為什麼疊加、為什麼在 repository 函式內部包而不改簽名、為什麼 Notion API log 要分 info/debug 兩行記）見 [`docs/adr/0005-purpose-context-layered-on-reqid.md`](adr/0005-purpose-context-layered-on-reqid.md)。排程（`weekly-push.ts`/`display-name-update.ts`/`ai-context-refresh.ts`）也各自用 `runWithContext` 包住整次執行，讓每次排程執行有自己專屬的 reqId，見 [`docs/logging.md`](logging.md)。
+同一個 `request-context.ts` 還提供 `withPurpose(purpose, fn)`，疊加（不是取代）在這個 context 之上，讓 `*-repository.ts` 的函式能幫自己的資料庫查詢標上「打的目的」，`/logs` 頁面的處理過程時間軸會用這個欄位把一組 `reqId` 的呼叫鏈顯示成「目的 → SQL」的敘事。設計理由（為什麼疊加、為什麼在 repository 函式內部包而不改簽名、為什麼查詢 log 要分 info/debug 兩行記）見 [`docs/adr/0005-purpose-context-layered-on-reqid.md`](adr/0005-purpose-context-layered-on-reqid.md)。排程（`weekly-push.ts`/`display-name-update.ts`/`ai-context-refresh.ts`）也各自用 `runWithContext` 包住整次執行，讓每次排程執行有自己專屬的 reqId，見 [`docs/logging.md`](logging.md)。
 
 這個 context 只放請求的後設資料（`reqId`、`quoteToken`、purpose），**不要拿來快取查詢結果**（理由見 [ADR 0009](adr/0009-actor-users-snapshot-non-null-only.md)）。
 
@@ -109,7 +105,7 @@ src/
 ├── commands/             ← 指令解析與各指令 handler
 │   └── registration/     ← 報名子系統（parser, resolver, handler, calculator）
 ├── services/
-│   ├── notion/           ← Notion 資料層
+│   ├── db/               ← Postgres 資料層（pool、*-repository）
 │   └── line/             ← Reply, Push, Profile 服務
 ├── schedulers/           ← 排程任務
 ├── types/                ← TypeScript 型別定義

@@ -85,7 +85,7 @@ docker compose down
 - **LINE Official Account Manager 的回應設定**要維持「Webhook 開啟、自動回應訊息關閉」，否則 LINE 會用它自己的自動回應回一般聊天，不再是 Dobby 沉默。
 - **Notion 裡留有測試期間的資料**：測試期間 dobby 接測試 channel、寫的卻是正式 Notion，所以測試群組成員在 USERS 有 row、在人員清單有當時 bot 自動建立的頁面，USERS 的 `groups` 欄位也混著測試群組的 ID（2026-09-29 已手動清掉跟球隊無關的群組 ID）。後者只會讓週一的 `display-name-update` 對這些群組多打幾次 404 再改試下一個群組，不影響結果（見 `docs/schedulers.md`「顯示名稱批次更新」）。成員搬進 Postgres 後，本機開發只寫本機的 `members`，不再產生這類資料。
 
-**回滾**：n8n 的 workflow 只停用沒刪除，真的要回滾時，把 LINE Developers Console 上正式 channel 的 Webhook URL 改回 n8n、重新啟用 n8n 的**所有** workflow（包括排程類的），再用 `docker compose stop` 停掉 Pi 上的服務——只改 Webhook URL 關不掉兩邊各自的 cron，沒停掉的話週日會推兩次週報，兩邊也會同時寫 Notion。dobby 期間寫進 USERS 的欄位格式跟 n8n 相同，但 dobby 會自動連結人員清單的 `Registered name`，n8n 是否把「`Registered name` 有值」當成季租球員沒有確認過。
+**回滾**：n8n 的 workflow 只停用沒刪除，真的要回滾時，把 LINE Developers Console 上正式 channel 的 Webhook URL 改回 n8n、重新啟用 n8n 的**所有** workflow（包括排程類的），再用 `docker compose stop` 停掉 Pi 上的服務——只改 Webhook URL 關不掉兩邊各自的 cron，沒停掉的話週日會推兩次週報，兩邊也會同時寫 Notion。這條路只在 Notion 仍是正式資料來源時（切換到 Postgres 之前）有效：n8n 讀寫的是 Notion，切換之後 Notion 不再更新，回滾到 n8n 會拿到舊資料。
 
 ### 監控
 
@@ -105,7 +105,7 @@ Pi 上另外跑了一套通用的監控 stack（跟 Cloudflare Tunnel、pi-deplo
 
 上述 7 天保留只管得到 app 自己寫進 `logs/` 的檔案。`logger.ts` 同時用 `multistream` 把同一份 log 輸出到 `process.stdout`，這份輸出會被 Docker 的 `json-file` log driver 另外存一份，**預設沒有大小上限**，配合 `restart: unless-stopped` 長期常駐不重啟，理論上會在 host 磁碟上無限長大——尤其是在 Pi 這類儲存空間有限的機器上風險較高。`docker-compose.yml` 已加上 `logging.options`（`max-size: 10m` / `max-file: 3`，共上限約 30MB）避免這個問題，這層限制跟 app 自己的 7 天保留機制是分開的兩件事，改動其中一邊不會影響另一邊。
 
-**正式環境（Pi）常駐 `LOG_LEVEL=debug`**（2026-09-28 決定，在 Pi 的 `.env` 設定；`src/config/env.ts` 的程式預設值仍是 `info`）。`notion-fetch.ts` 打 Notion API 的完整 request/response、LINE 回覆/推播全文、userId/groupId、使用者訊息原文都只在 `debug` level 才會記錄，常駐 debug 代表這些內容（含成員姓名、LINE user_id 等 PII）會一直寫進 `logs/`，有啟用 R2 時也會上傳備份。這是刻意接受的取捨：社團規模小、`/logs` 需要 `LOGS_ACCESS_TOKEN`，換到的是出問題時不用重現就能直接從 log 查出原因。程式裡 info/debug 的分層仍然保留，切到 `info` 時 `/logs` 畫面不會空白；但改回 `info` 前要先看 [ADR 0005](adr/0005-purpose-context-layered-on-reqid.md) 的「現況」段，有幾個在 info 層才會出現的問題要先處理。
+**正式環境（Pi）常駐 `LOG_LEVEL=debug`**（2026-09-28 決定，在 Pi 的 `.env` 設定；`src/config/env.ts` 的程式預設值仍是 `info`）。資料庫查詢的參數與回傳的列、LINE 回覆/推播全文、userId/groupId、使用者訊息原文都只在 `debug` level 才會記錄，常駐 debug 代表這些內容（含成員姓名、LINE user_id 等 PII）會一直寫進 `logs/`，有啟用 R2 時也會上傳備份。這是刻意接受的取捨：社團規模小、`/logs` 需要 `LOGS_ACCESS_TOKEN`，換到的是出問題時不用重現就能直接從 log 查出原因。程式裡 info/debug 的分層仍然保留，切到 `info` 時 `/logs` 畫面不會空白；但改回 `info` 前要先看 [ADR 0005](adr/0005-purpose-context-layered-on-reqid.md) 的「現況」段，有幾個在 info 層才會出現的問題要先處理。
 
 **process crash 的 stack 會寫進 `logs/`。** `src/index.ts` 在啟動流程之前呼叫 `registerCrashHandlers()`（`src/utils/crash-handlers.ts`），`uncaughtException`、`unhandledRejection`，以及啟動用的 async IIFE 失敗（`.catch`），都會記一行 fatal（`Uncaught exception, exiting`／`Unhandled promise rejection, exiting`／`Startup failed, exiting`，`err` 帶 stack）。接著用 `flushLogsSync()`（`src/utils/logger.ts`）把還排在記憶體裡的 log 同步寫進檔案，再 `process.exit(1)`，由 `restart: unless-stopped` 重啟。一定要自己 exit：註冊了這兩個 handler，Node 就不會自動結束 process，不 exit 會帶著不確定的狀態繼續跑。要先 flush 是因為 pino-roll 的檔案 stream 是非同步寫入，實測直接 exit 會丟掉排隊中的行（細節見 `flushLogsSync` 的註解）。在 `/logs` 上，沒有 reqId 的 crash 是一筆「系統」事件，在某次事件處理中丟出的可能帶著那次的 reqId、出現在那個事件裡，兩種都因為 fatal 等級顯示「失敗」。`initLogger()` 完成之前的 crash（例如 log 目錄建不起來）只會寫到 stdout，這時要看 `docker compose logs`（上面說的 json-file log，約 30MB 保留量，正式環境跑 debug 時 stdout 量大，舊的內容很快會被輪替掉）。
 

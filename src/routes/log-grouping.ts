@@ -13,19 +13,15 @@ import type { LogEntry } from '../utils/log-reader.js';
  */
 export interface BackendCallRow {
   kind: 'backend-call';
-  /** `db` 是 Postgres（`services/db/pool.ts`）：`method` 是空字串、`path` 是 SQL。 */
-  source: 'notion' | 'db';
   seq: number;
   request: LogEntry;
   requestPayload?: LogEntry;
   response?: LogEntry;
   responsePayload?: LogEntry;
   error?: LogEntry;
-  attempts: number;
   purpose?: string;
-  method: string;
-  path: string;
-  db?: string;
+  /** 這次查詢的 SQL（`services/db/pool.ts` 的 `query()` 記在 request 那行）。 */
+  sql: string;
 }
 
 export interface LineSendRow {
@@ -63,32 +59,13 @@ const LINE_REPLY_FAILURE_PAYLOAD_MSG = 'Reply failed payload';
 const LINE_PUSH_FAILURE_PAYLOAD_MSG = 'Push message failed payload';
 
 /**
- * 同一次呼叫的所有 log 行帶同一個 `callId`（`notion-fetch.ts` 的 `request()`
- * 產生、429 重試沿用；資料庫是 `pool.ts` 的 `query()`），優先用它配對。舊 log 檔沒有 callId，
- * 退回 method+path。兩種 key 加前綴分開，混在同一個檔案裡也不會撞。
- *
- * 只用 method+path 的問題：同一個 reqId 底下兩個同時在跑、打同一路徑的
- * 呼叫（例如同一個 DB 的 query 都是 `POST /databases/{id}/query`，不管
- * 查詢條件）會被當成同一次呼叫的重試，第二個的 payload 蓋掉第一個、多出
- * 一筆配不到的 response。
+ * 同一次查詢的所有 log 行帶同一個 `callId`（`pool.ts` 的 `query()` 產生），用它配對。
+ * 每個 reqId 各自成一個 bucket 處理（見 `groupPairedEntries()`）。
  */
 function callKey(e: LogEntry): string {
-  const callId = e['callId'];
-  if (typeof callId === 'string' && callId !== '') return `call:${callId}`;
-  return `path:${String(e['method'])} ${String(e['path'])}`;
+  return String(e['callId']);
 }
 
-/**
- * A retried Notion call re-emits 'Notion API request' with the *same* key
- * (same callId; or, for old callId-less logs, the same method+path) as the
- * attempt(s) before it (see notion-fetch.ts's recursive retry-on-429). Keying
- * without checking whether the previous call for that key already resolved
- * would misattribute a later response to an earlier, still-open
- * (never-resolved) attempt whenever a call is retried. Each bucket below is
- * processed as its own reqId scope specifically to keep unrelated concurrent
- * calls to the same path (e.g. two different events fetching the same Notion
- * page) from cross-pairing in old callId-less logs.
- */
 function processBucket(bucketEntries: SeqEntry[], output: DisplayRow[]): void {
   const sorted = [...bucketEntries].sort((a, b) => (a.entry.time ?? 0) - (b.entry.time ?? 0) || a.seq - b.seq);
 
@@ -100,38 +77,24 @@ function processBucket(bucketEntries: SeqEntry[], output: DisplayRow[]): void {
   for (const { entry: e, seq } of sorted) {
     const single = (): SingleRow => ({ kind: 'single', seq, entry: e });
     switch (e.msg) {
-      case 'Notion API request':
       case 'DB query': {
-        const key = callKey(e);
-        const existing = openCallByKey.get(key);
-        if (existing) {
-          existing.attempts += 1;
-        } else {
-          const isDb = e.msg === 'DB query';
-          const row: BackendCallRow = {
-            kind: 'backend-call',
-            source: isDb ? 'db' : 'notion',
-            seq,
-            request: e,
-            attempts: 1,
-            purpose: typeof e['purpose'] === 'string' ? (e['purpose'] as string) : undefined,
-            method: isDb ? '' : String(e['method']),
-            path: String(isDb ? e['sql'] : e['path']),
-            db: e['db'] ? String(e['db']) : undefined,
-          };
-          openCallByKey.set(key, row);
-          output.push(row);
-        }
+        const row: BackendCallRow = {
+          kind: 'backend-call',
+          seq,
+          request: e,
+          purpose: typeof e['purpose'] === 'string' ? (e['purpose'] as string) : undefined,
+          sql: String(e['sql']),
+        };
+        openCallByKey.set(callKey(e), row);
+        output.push(row);
         break;
       }
-      case 'Notion API request payload':
       case 'DB query payload': {
         const row = openCallByKey.get(callKey(e));
         if (row) row.requestPayload = e;
         else output.push(single());
         break;
       }
-      case 'Notion API response':
       case 'DB query done': {
         const key = callKey(e);
         const row = openCallByKey.get(key);
@@ -144,14 +107,12 @@ function processBucket(bucketEntries: SeqEntry[], output: DisplayRow[]): void {
         }
         break;
       }
-      case 'Notion API response payload':
       case 'DB query rows': {
         const row = lastResolvedCallByKey.get(callKey(e));
         if (row && !row.responsePayload) row.responsePayload = e;
         else output.push(single());
         break;
       }
-      case 'Notion API error':
       case 'DB query failed': {
         const key = callKey(e);
         const row = openCallByKey.get(key);
@@ -245,7 +206,7 @@ export function representativeTime(row: DisplayRow): number {
 
 /**
  * Merges log lines that describe one logical action but were emitted as
- * multiple entries (a Notion API call's or database query's request/payload/response/payload/
+ * multiple entries (a database query's request/payload/response/payload/
  * error, or a LINE reply/push's "about to send" + "sent"/"failed" pair) into
  * single DisplayRows, so the /logs event timeline can render one item per
  * action instead of several disjoint lines.
@@ -254,8 +215,7 @@ export function representativeTime(row: DisplayRow): number {
  * bucket for entries with no reqId — schedulers now get their own reqId via
  * runWithContext(), so this fallback bucket is really only webhook-layer
  * failures like a signature-validation error, which happen before any reqId
- * exists) so two unrelated concurrent calls to the same Notion path never
- * cross-pair. Returned rows are always sorted ascending by representative
+ * exists) so lines of unrelated events never cross-pair. Returned rows are always sorted ascending by representative
  * time, ties broken by original input order (`compareDisplayRows()`); callers that want newest-first (routes/logs.ts's event-list
  * convention) should reverse the result themselves.
  */
@@ -299,7 +259,7 @@ export interface FlowGroup {
    * 有任何一次回覆時 end 一定存在。
    */
   end?: LineSendRow;
-  /** 這個 reqId 流程裡依序發生的 Notion API／資料庫呼叫。 */
+  /** 這個 reqId 流程裡依序發生的資料庫呼叫。 */
   steps: BackendCallRow[];
   /** 除了 start/startDetail/end/steps 以外的所有東西，依原順序（時間升冪）保留，包含 line-push（背景推播沒有終點的敘事位置，跟現有 renderFlowMisc 的處理方式一致）、最後一次以外的 line-reply（見上方 end 的說明）跟通用渲染器要處理的 single 行。 */
   misc: DisplayRow[];
