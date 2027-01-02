@@ -12,8 +12,6 @@
 | [registration.md](registration.md) | 報名系統詳解：容量計算、guest 命名、列鎖與逾時（含逾時時回覆什麼）、進鎖順序（號碼牌閘門）、報名／請假的決策摘要 log | 改報名、請假、容量計算相關邏輯 |
 | [schedulers.md](schedulers.md) | 定時推播、顯示名稱更新、AI 群組近況與假日、AI 群組記憶整理排程說明 | 改排程任務、推播訊息格式 |
 | [development.md](development.md) | 本地開發設定、環境變數、測試方式、後台的操作行為 | 建置、部署、本機起遷移用的 `db`／`admin`、改後台頁面或跑後台測試、改資料庫 schema、加新指令的步驟、環境變數、本機 `.env` 該接哪個 LINE channel、寫或改 Flex 卡片（真機才看得出的渲染陷阱） |
-| [notion/databases.md](notion/databases.md) | Notion 資料庫業務邏輯與欄位說明 | 改匯入腳本的欄位對應、要查舊資料在 Notion 的樣子 |
-| [notion/migration-evaluation.md](notion/migration-evaluation.md) | 換掉 Notion 的評估（方向已定：自管 Postgres＋Filament，放 Hetzner，實裝中）：公式處置、選型、放置位置、spike 步驟 | 討論把資料搬離 Notion、選自架後台 |
 | [logging.md](logging.md) | `/logs` 頁面的事件列表/時間軸版面、合併顯示、狀態判定（完成／降級／警告／失敗）、R2 同步與群組近況折疊、遮蔽 ID | 要用 `/logs` 除錯、不確定這個頁面有什麼功能、看不懂某個事件為什麼是這個狀態 |
 | [performance-observations.md](performance-observations.md) | 從真實 log 分析出的效能待辦 | 要處理效能、改資料庫查詢或鎖內流程 |
 | [rejected-proposals.md](rejected-proposals.md) | 已評估、不採納的提案（SQLite、表格驅動路由、分頁等），各附重新評估條件 | 提出重構、效能優化、新機制之前，先 grep 確認沒被否決過 |
@@ -23,15 +21,6 @@
 
 只針對特定功能開發時，不需要全部讀完——依上表挑對應文件即可。
 
-`archive/` 放歷史快照（例如 2026-09-17 程式碼審查報告），內容不反映現況，改程式時不用同步。
+資料表結構以 `db/schema.sql` 為準（由 `admin/database/migrations/` 產生，見 [development.md](development.md)）。
 
-## Notion Schema 參考
-
-`notion/schemas/` 資料夾存放各 Notion 資料庫的欄位結構（JSON 格式），供程式碼開發參考：
-
-- `users.json` — USERS 使用者資料庫
-- `calendar.json` — 行事曆
-- `people-list.json` — 人員清單
-- `season-rental-record.json` — 季租承租紀錄
-- `all-announcements.json` — 所有公告
-- `income-expense.json` — 收支明細（bot 不讀，人員清單的結清公式會經過它）
+`archive/` 放歷史快照，內容不反映現況，改程式時不用同步：2026-09-17 程式碼審查報告；`archive/notion/` 是 Notion 時期的資料庫說明、欄位結構 JSON（`schemas/`）和換掉 Notion 的評估，改匯入腳本 `scripts/migrate-from-notion/` 的欄位對應時才需要看。

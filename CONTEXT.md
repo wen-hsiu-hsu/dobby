@@ -1,19 +1,19 @@
 # Dobby
 
-羽球社 LINE bot 的報名／請假子系統。以 Notion 為主要資料庫，管理每週活動的出席與零打名額。
+羽球社 LINE bot 的報名／請假子系統。資料存在 Postgres，管理每週活動的出席與零打名額。
 
 ## Language
 
 **活動（Event）**：
-每週六的羽球聚會，對應 Notion Calendar 資料庫的一筆頁面。有場地暫停狀態、請假名單、零打名單。
-_Avoid_: Calendar page（這是實作層的 Notion 概念，不是領域詞）、session
+每週六的羽球聚會，對應 `activities` 表的一列。有場地暫停狀態、請假名單、零打名單。
+_Avoid_: Calendar page（Notion 時期的實作用詞，不是領域詞）、session
 
 **季租成員（Season Member）**：
-在當季（Q1~Q4）繳費承租場地的固定成員，關聯到 Season 資料的 `members`。
+在當季（Q1~Q4）繳費承租場地的固定成員，記錄在 `season_members` 表。
 _Avoid_: Member（過於籠統）、season rental member
 
 **零打（Guest）**：
-非季租成員、以單次名額報名參加活動的人，記錄在活動的 `零打` multi-select 欄位。季租成員也可以用零打名額帶朋友。
+非季租成員、以單次名額報名參加活動的人，記錄在 `guests` 表，每列連回代報的人。季租成員也可以用零打名額帶朋友。
 _Avoid_: Participant, attendee
 
 **請假（Leave）**：

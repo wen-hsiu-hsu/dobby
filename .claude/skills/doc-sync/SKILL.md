@@ -20,7 +20,7 @@ description: 功能或修正完成後，檢查並同步 dobby 的文件（docs/ 
 | `src/commands/**` 的指令行為、回覆文字 | `docs/commands.md` |
 | 新增指令 | `docs/development.md`「新增指令」6 步驟、`command-list-card.ts` 是否列入（是否限管理員）、`docs/commands.md` |
 | 報名、請假、容量計算、`writeActivity`／`changeByDate`、列鎖 | `docs/registration.md`、`docs/adr/0028-*` |
-| `src/services/notion/**`、Notion 欄位 | `docs/notion/databases.md`、`docs/notion/schemas/*.json`；新的 repository 入口函式有沒有包 `withPurpose` |
+| `src/services/db/**`、`admin/database/migrations/**` | `db/schema.sql` 有沒有重產、`docs/architecture.md`「Postgres 資料層」；新的 repository 入口函式有沒有包 `withPurpose` |
 | `src/handlers/**`、事件流程 | `docs/architecture.md` |
 | `src/schedulers/**` | `docs/schedulers.md` |
 | logger、log 訊息字串、`src/routes/logs.ts` | `docs/logging.md`（`/logs` 會依 log 訊息字串判定狀態，改字串要確認分類沒壞） |
@@ -31,7 +31,7 @@ description: 功能或修正完成後，檢查並同步 dobby 的文件（docs/ 
 
 ## 3. grep 描述舊行為的地方
 
-從 diff 取出被改名、刪除或改語意的識別字：函式名、log 訊息字串、Notion 欄位名、指令文字、回覆文案。
+從 diff 取出被改名、刪除或改語意的識別字：函式名、log 訊息字串、資料表欄位名、指令文字、回覆文案。
 
 ```bash
 grep -rn "舊名稱\|舊字串" docs src TODO.md CLAUDE.md --include='*.md' --include='*.ts' --include='*.json' --exclude-dir=archive

@@ -12,7 +12,8 @@
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white">
   <img alt="Express" src="https://img.shields.io/badge/Express-000000?logo=express&logoColor=white">
   <img alt="LINE Messaging API" src="https://img.shields.io/badge/LINE_Messaging_API-06C755?logo=line&logoColor=white">
-  <img alt="Notion" src="https://img.shields.io/badge/Notion_API-000000?logo=notion&logoColor=white">
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white">
+  <img alt="Filament" src="https://img.shields.io/badge/Filament-FDAE4B?logo=laravel&logoColor=white">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white">
   <img alt="Raspberry Pi" src="https://img.shields.io/badge/Raspberry_Pi-A22846?logo=raspberrypi&logoColor=white">
   <img alt="Vitest" src="https://img.shields.io/badge/Vitest-6E9F18?logo=vitest&logoColor=white">
