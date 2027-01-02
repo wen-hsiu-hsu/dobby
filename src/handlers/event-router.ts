@@ -9,7 +9,7 @@ export async function processEvents(events: WebhookEvent[]): Promise<void> {
   for (const event of events) {
     const quoteToken = event.type === 'message' && event.message.type === 'text' ? event.message.quoteToken : undefined;
     await runWithContext(async () => {
-    // Split like notion-fetch.ts's request/response logging: an info-level
+    // Split like db/pool.ts's query logging: an info-level
     // summary with no PII (source/message can carry a LINE userId/groupId
     // and the user's raw message text) so the flow-table view always has a
     // starting point to show, and a debug-level line with the full detail

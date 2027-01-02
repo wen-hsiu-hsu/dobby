@@ -1,10 +1,10 @@
 /**
- * Call Workers AI once through the real callAi(). Talks to Cloudflare only: no LINE, no Notion.
+ * Call Workers AI once through the real callAi(). Talks to Cloudflare only: no LINE, no database.
  *
  *   npx tsx scripts/ai-smoke.ts [primary-model-id]
  *
  * Reads .env. Set CF_ACCOUNT_ID and CF_AI_API_TOKEN, plus the variables env.ts always
- * requires (LINE_*, NOTION_*, LOGS_ACCESS_TOKEN). AI_ENABLED can stay false.
+ * requires (LINE_*, DATABASE_URL, LOGS_ACCESS_TOKEN). AI_ENABLED can stay false.
  * Pass a model ID that does not exist to see the fallback model take over.
  */
 import { env } from '../src/config/env.js';

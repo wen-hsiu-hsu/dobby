@@ -24,7 +24,7 @@ describe('buildNameListBubble', () => {
     expect(texts.map((t) => t.wrap)).toEqual([true, true]);
   });
 
-  it('shows an empty Notion name as （未命名）, since LINE rejects an empty Flex text', () => {
+  it('shows an empty roster name as （未命名）, since LINE rejects an empty Flex text', () => {
     expect(nameTexts(owedCard(['Alice', ''])).map((t) => t.text)).toEqual(['Alice', '（未命名）']);
   });
 

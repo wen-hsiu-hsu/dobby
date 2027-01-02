@@ -297,35 +297,29 @@ function messageLabel(message: unknown): string {
   return (typeof type === 'string' && MESSAGE_TYPE_LABELS[type]) || (typeof type === 'string' ? type : '');
 }
 
-function callLabel(row: BackendCallRow): string {
-  return row.source === 'db' ? '資料庫呼叫' : 'Notion API 呼叫';
-}
+const CALL_LABEL = '資料庫呼叫';
 
-function callEndpoint(row: BackendCallRow): string {
-  return row.source === 'db' ? row.path : `${row.method} ${row.path}`;
-}
-
-/** 送出去的內容：Notion 是 request body，資料庫是 SQL 的參數（都只在 debug 記）。 */
+/** 送出去的內容：SQL 的參數（只在 debug 記）。 */
 function callInput(row: BackendCallRow): unknown {
-  return row.requestPayload?.[row.source === 'db' ? 'params' : 'body'];
+  return row.requestPayload?.['params'];
 }
 
 function callDetail(row: BackendCallRow): string {
-  const parts: string[] = [detailTextLine(callEndpoint(row))];
+  const parts: string[] = [detailTextLine(row.sql)];
   const durationMs = row.response?.['durationMs'] ?? row.error?.['durationMs'];
   if (typeof durationMs === 'number') {
     parts.push(detailTextLine(`耗時: ${durationMs}ms`));
   }
   const input = callInput(row);
   if (input !== undefined) {
-    parts.push(detailJsonSection(row.source === 'db' ? '參數' : '請求內容', input));
+    parts.push(detailJsonSection('參數', input));
   } else {
     parts.push(detailTextLine('開 LOG_LEVEL=debug 才能看到完整請求內容'));
   }
   if (row.error) {
     parts.push(detailJsonSection('錯誤', row.error));
   } else {
-    const responseResult = row.responsePayload?.[row.source === 'db' ? 'rows' : 'result'];
+    const responseResult = row.responsePayload?.['rows'];
     if (row.responsePayload && responseResult !== undefined) {
       parts.push(detailJsonSection('回應內容', responseResult));
     } else if (row.response) {
@@ -481,8 +475,8 @@ function aiResponderEntry(group: FlowGroup): LogEntry | undefined {
  *
  * 以下兩層只給加這行之前寫下的舊 log 檔用：先看 debug 層的
  * `Routing command`/`Auto-reply lookup`；再沒有就退而用「這個流程有沒有
- * Notion 呼叫」猜。這個猜法在 info 下並不準——寫下那些舊 log 時 `message-handler.ts`
- * 對每則文字訊息都會查一次 Notion USERS，閒聊也有 Notion 呼叫，所以舊的 info log 檔裡
+ * 後端呼叫」猜。這個猜法在 info 下並不準——寫下那些舊 log 時 `message-handler.ts`
+ * 對每則文字訊息都會查一次使用者，閒聊也有後端呼叫，所以舊的 info log 檔裡
  * 文字訊息幾乎都會被判成指令。
  */
 function groupKind(group: FlowGroup): EventKind {
@@ -530,7 +524,7 @@ function groupTitle(group: FlowGroup, kind: EventKind): string {
   );
   const titleEntry = scheduleSummary ?? singles[0];
   if (titleEntry) return String(titleEntry.entry.msg ?? '背景作業');
-  if (group.steps.length > 0) return group.steps.every((s) => s.source === 'db') ? '資料庫批次作業' : 'Notion API 批次作業';
+  if (group.steps.length > 0) return '資料庫批次作業';
   if (group.misc.some((r) => r.kind === 'line-push')) return 'LINE 推播作業';
   return kind === 'system' ? '系統事件' : group.reqId ? '背景作業' : '背景/未關聯事件';
 }
@@ -648,8 +642,8 @@ function matchesScheduleMarker(msg: string, marker: string): boolean {
 /**
  * 列表上可以「連續幾筆折疊成一列」的事件種類——只有純雜訊、又高頻的才收
  * （R2 同步：`LOG_LEVEL=debug` 下每 15 分鐘一輪、每輪都記一行
- * `R2 log sync complete`；讀取快取重載：每 15 分鐘一輪，info 層就有 Notion
- * 呼叫。一天近百張卡片會把真正的指令淹掉）。折疊只發生在
+ * `R2 log sync complete`；讀取快取重載（只在舊 log 檔）：每 15 分鐘一輪，info 層就有
+ * 後端呼叫。一天近百張卡片會把真正的指令淹掉）。折疊只發生在
  * 前端畫面（`regroupMerges()`），log 檔本身、`buildEvents()`、`?format=text`
  * 匯出、分頁徽章數字都照舊逐筆計算。狀態不是「完成」的那一輪（例如某個
  * 檔案上傳失敗）不收進來，會打斷連續的一串、照常單獨顯示，異常不會被藏起來。
@@ -749,9 +743,7 @@ function groupFlag(group: FlowGroup): string | null {
   if (hasReplyFailure(group)) return 'LINE 回覆失敗';
   if (group.misc.some((m) => m.kind === 'line-push' && m.failure)) return 'LINE 推播失敗';
   const failed = group.steps.find((s) => !!s.error);
-  if (failed) return failed.source === 'db' ? '資料庫呼叫失敗' : 'Notion API 失敗';
-  const totalRetries = group.steps.reduce((sum, s) => sum + (s.attempts > 1 ? s.attempts - 1 : 0), 0);
-  return totalRetries > 0 ? `重試 ${totalRetries} 次` : null;
+  return failed ? '資料庫呼叫失敗' : null;
 }
 
 function lineMessagesOf(entry: LogEntry | undefined): string[] | null {
@@ -957,38 +949,31 @@ const REQUEST_BODY_NOTE_MAX_LEN = 300;
 
 function callStepTimeline(row: BackendCallRow): TimelineStep {
   const levelName = LEVEL_NAMES[row.error?.level ?? row.response?.level ?? row.request.level ?? 30] ?? 'info';
-  const retrySuffix = row.attempts > 1 ? ` · 重試 ${row.attempts - 1} 次` : '';
   const durationMs = row.response?.['durationMs'] ?? row.error?.['durationMs'];
   let note = '';
   let noteTone: 'warn' | 'error' | undefined;
   if (row.error) {
     const status = row.error['status'];
-    note = `${callLabel(row)}失敗` + (typeof status === 'number' ? ` · HTTP ${status}` : '');
+    note = `${CALL_LABEL}失敗`;
     noteTone = 'error';
   } else if (!row.response) {
     note = '尚無回應記錄';
     noteTone = 'warn';
   } else {
-    // 成功的呼叫本來完全不顯示 note，逼著人一定要點開才能看到「這次到底
-    // 寫了/查了什麼內容」——而 `?format=text` 精簡匯出又刻意不含展開內容
-    // （detailText，避免重演這次改動起因的那次把整個 Notion 頁面物件貼進
-    // 對話的事故），兩者疊起來會讓精簡匯出完全看不到請求內容，診斷「寫進
-    // Notion 的到底是哪幾筆」這類 bug 時完全沒用。這裡只截斷請求 body（不
-    // 含回應），因為回應通常只是把整個頁面物件連同無關的 rollup/relation
-    // 全部回顯一次，才是原本那次事故裡佔掉幾百行的真正來源；要看回應內容
-    // 還是得展開這一步或開瀏覽器版。
+    // `?format=text` 精簡匯出刻意不含展開內容（detailText），成功的呼叫要是也
+    // 不顯示 note，精簡匯出就完全看不到這次查了／寫了什麼。這裡只放截斷後的
+    // 參數，不放回應：回應可能是整批資料列，要看得展開這一步或開瀏覽器版。
     const input = callInput(row);
     if (input !== undefined && !(Array.isArray(input) && input.length === 0)) {
-      const label = row.source === 'db' ? '參數' : '請求內容';
-      note = escapeHtml(`${label}: ${truncate(JSON.stringify(input), REQUEST_BODY_NOTE_MAX_LEN)}`);
+      note = escapeHtml(`參數: ${truncate(JSON.stringify(input), REQUEST_BODY_NOTE_MAX_LEN)}`);
     }
   }
   return {
     levelName,
     color: LEVEL_COLORS[levelName] ?? '#94a3b8',
     endpointLabel: '',
-    title: (row.purpose ? escapeHtml(row.purpose) : callLabel(row)) + retrySuffix,
-    path: escapeHtml(callEndpoint(row)),
+    title: row.purpose ? escapeHtml(row.purpose) : CALL_LABEL,
+    path: escapeHtml(row.sql),
     duration: typeof durationMs === 'number' ? formatDuration(durationMs) : '',
     note,
     noteTitle: '',
@@ -1070,7 +1055,7 @@ function singleStepTimeline(entry: LogEntry): TimelineStep {
 }
 
 /**
- * 起點固定第一步；其餘（Notion 呼叫、雜項、終點回覆）全部依實際時間混排。
+ * 起點固定第一步；其餘（資料庫呼叫、雜項、終點回覆）全部依實際時間混排。
  * 終點不固定放最後：fire-and-forget 的 `trackUser`（累加發言數的 `UPDATE`）
  * 可能在回覆送出之後才完成，固定放最後會讓畫面
  * 看起來像它們發生在回覆之前。終點仍保留「終點」標示，只是不一定是最後一步。
@@ -1079,7 +1064,7 @@ function buildTimeline(group: FlowGroup): TimelineStep[] {
   const rows: DisplayRow[] = [...group.steps, ...group.misc];
   if (group.end) rows.push(group.end);
   // 時間相同時照 log 檔原始順序（seq），不能靠穩定排序維持 rows 的串接順序——
-  // 那會變成同一毫秒一律「Notion 步驟在前、雜項在後、終點最後」。
+  // 那會變成同一毫秒一律「資料庫步驟在前、雜項在後、終點最後」。
   const orderedRows = rows.sort(compareDisplayRows);
 
   const steps: TimelineStep[] = [];
@@ -1139,7 +1124,7 @@ interface EventView {
   mergeKey: string | null;
   rawEntries: LogEntry[];
   /**
-   * 完整時間軸（含每一步展開後的 Notion/LINE payload JSON 樹）——組裝成本
+   * 完整時間軸（含每一步展開後的 資料庫/LINE payload JSON 樹）——組裝成本
    * 不小，7 天份量的事件裡使用者實際只會點開一兩筆，所以延遲到真的要畫
    * 詳情頁（`eventDetailHtml`/`renderEventDetailText`）那一刻才算，並快取
    * 結果避免同一個 EventView 被畫兩次時重算。
@@ -1615,7 +1600,7 @@ function renderHtml(entries: LogEntry[], days: number, token: string): string {
   const trailingBoundaryHtml = trailingBoundary
     ? `<div class="ev-boundary"><span class="ev-boundary-icon">⏻</span><span class="ev-boundary-label">${escapeHtml(trailingBoundary.label)}</span><span class="ev-boundary-meta">${escapeHtml(trailingBoundary.meta)}</span><span class="ev-boundary-time">${escapeHtml(trailingBoundary.time)}</span></div>`
     : '';
-  // 完整明細（含展開後的 Notion/LINE payload JSON 樹）只有預設選中的那筆在
+  // 完整明細（含展開後的 資料庫/LINE payload JSON 樹）只有預設選中的那筆在
   // 初始 HTML 就內嵌好，其餘事件先送一個空殼，使用者點開時才由前端 JS 呼叫
   // `?detail=` 現組現拿——同一份 events 陣列裡，7 天份量的事件使用者實際只
   // 會點開其中一兩筆，組完整明細（尤其是 JSON 樹）的成本不該花在使用者永遠
@@ -1963,7 +1948,7 @@ function renderHtml(entries: LogEntry[], days: number, token: string): string {
       document.querySelectorAll('.ev-detail').forEach((d) => d.classList.toggle('active', d.id === 'detail-' + key));
     }
 
-    // 事件詳情（含展開後的 Notion/LINE payload JSON 樹）只有預設選中那筆
+    // 事件詳情（含展開後的 資料庫/LINE payload JSON 樹）只有預設選中那筆
     // （INITIAL_EVENT_KEY）在頁面載入時就內嵌好，其餘事件是一個空殼 <div id="detail-KEY">
     // ——第一次點開時才用 ?detail= 換一份完整內容塞回去，換過一次之後
     // （children.length > 0）就直接切換顯示，不會重複打 API。
@@ -2099,7 +2084,7 @@ const TEXT_EXPORT_LIST_LIMIT = 50;
 
 /**
  * `?format=text` 的索引檢視：每個 reqId 一行，由新到舊。刻意只給
- * reqId/時間/kind/status/title，不含任何 Notion payload 或訊息內容本身
+ * reqId/時間/kind/status/title，不含任何資料庫 payload 或訊息內容本身
  * ——目的只是讓人（或 Claude）先掃一眼有哪些 reqId，再用
  * `?format=text&reqId=xxx` 換一次特定事件的完整精簡內容，兩段式查詢，
  * 避免把整個 log 目錄的內容一次吐光。
@@ -2117,7 +2102,7 @@ function renderEventListText(events: EventView[]): string {
 
 /**
  * `?format=text&reqId=xxx` 的單筆事件精簡內容：跟 HTML 版的時間軸用同一份
- * TimelineStep 資料，但刻意省略 detailText（每個 step 展開後的完整 Notion
+ * TimelineStep 資料，但刻意省略 detailText（每個 step 展開後的完整資料庫
  * request/response payload）——那正是把一次 debug 灌成幾百行 JSON 的來源，
  * 這裡只留 title/path/duration/note/body 這幾個「人在判斷發生什麼事時真正
  * 會看」的欄位。TimelineStep 的字串欄位是預先跳脫過的 HTML（見該 interface
@@ -2191,7 +2176,7 @@ export function createLogsRouter(logDir: string): Router {
       return;
     }
 
-    // ?detail=<key>：單一事件的完整明細（含展開後的 Notion/LINE payload
+    // ?detail=<key>：單一事件的完整明細（含展開後的 資料庫/LINE payload
     // JSON 樹）——首次載入頁面時只有預設選中那筆（INITIAL_EVENT_KEY）內嵌這份內容，其餘事件由
     // 前端 selectEvent() 點開時才呼叫這裡現組現拿，見 renderHtml() 的
     // lazyDetailPlaceholderHtml() 說明。用跟主頁一樣的 days 重新讀一次

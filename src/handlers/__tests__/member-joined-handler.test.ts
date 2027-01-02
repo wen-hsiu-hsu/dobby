@@ -68,7 +68,7 @@ describe('handleMemberJoined', () => {
     expect(replyMessage).toHaveBeenCalledWith('reply-token-1', [welcomeMessage]);
   });
 
-  it('records the joined member in Notion with the group and looked-up display name', async () => {
+  it('records the joined member with the group and looked-up display name', async () => {
     vi.mocked(getProfile).mockResolvedValue({ userId: 'user-1', displayName: 'Alice' });
 
     await handleMemberJoined(memberJoinEvent({ type: 'group', groupId: 'group-1' } as any));
@@ -86,7 +86,7 @@ describe('handleMemberJoined', () => {
 
   it('keeps welcoming and recording the remaining members when one member fails to record', async () => {
     vi.mocked(getProfile).mockImplementation(async (userId) => ({ userId, displayName: userId.toUpperCase() }));
-    vi.mocked(trackJoinedMember).mockRejectedValueOnce(new Error('notion down'));
+    vi.mocked(trackJoinedMember).mockRejectedValueOnce(new Error('db down'));
     const event = memberJoinEvent({ type: 'group', groupId: 'group-1' } as any);
     event.joined.members = [
       { type: 'user', userId: 'user-1' },

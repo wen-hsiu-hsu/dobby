@@ -14,7 +14,7 @@ import {
 } from '../flex-card-parts.js';
 
 /**
- * 報名／請假結果的 Flex 狀態卡——純 JSON 組裝，不打任何 Notion／LINE API，
+ * 報名／請假結果的 Flex 狀態卡——純 JSON 組裝，不打任何資料庫／LINE API，
  * 方便單元測試。設計稿（LINE Flex Message Simulator 驗證過）見
  * PR 說明／commit 訊息；這裡的顏色、padding、spacing、size 都照抄設計稿，
  * 只把暫代的文字符號徽章換成真的 PNG 圖示、範例資料換成呼叫端傳入的真實資料。

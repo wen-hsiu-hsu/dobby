@@ -146,11 +146,11 @@ describe('entry gate', () => {
     const entered = vi.fn();
 
     const a = withEntryTicket(key, 1, async () => {
-      throw new Error('Notion down');
+      throw new Error('db down');
     });
     const b = withEntryTicket(key, 2, () => enterInOrder(async () => entered()));
 
-    await expect(a).rejects.toThrow('Notion down');
+    await expect(a).rejects.toThrow('db down');
     await b;
     expect(entered).toHaveBeenCalledTimes(1);
   });

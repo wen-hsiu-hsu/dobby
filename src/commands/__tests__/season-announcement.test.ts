@@ -55,7 +55,7 @@ function makeSeason(overrides: Partial<Season>): Season {
   };
 }
 
-// 季租資料：2026-Q2 每人實際收費 2340；上一季 2026-Q1 季打退費 140、結餘 2173（2026-10-01 Notion 2026-Q4／Q3 的實際數字）
+// 季租資料：2026-Q2 每人實際收費 2340；上一季 2026-Q1 季打退費 140、結餘 2173（2026-10-01 2026-Q4／Q3 的實際數字）
 const CURRENT_SEASON = makeSeason({
   id: 2,
   name: '2026-Q2',

@@ -4,11 +4,9 @@ import { env } from '../../config/env.js';
 import { getWindow, resetWindows } from '../../services/ai/conversation-window.js';
 import { resetLimits } from '../../services/ai/limits.js';
 import { callAi, type AiResult } from '../../services/ai/workers-ai-client.js';
-import * as notionFetch from '../../services/notion/notion-fetch.js';
 import { ALICE, BOB, seedMembers, useTestDatabase } from '../../test-utils/database.js';
 import { query } from '../../services/db/pool.js';
 
-vi.mock('../../services/notion/notion-fetch.js');
 vi.mock('../../config/line.js');
 vi.mock('../../services/ai/workers-ai-client.js');
 
@@ -159,30 +157,5 @@ describe('summoning Dobby in an AI group', () => {
 
     expect(replies).toEqual([]);
     expect(callAi).not.toHaveBeenCalled();
-  });
-
-  it('sends Notion nothing new between asking the AI and replying', async () => {
-    let postsWhenAsked = -1;
-    vi.mocked(callAi).mockImplementation(async () => {
-      postsWhenAsked = vi.mocked(notionFetch.notionPost).mock.calls.length;
-      return answer(AI_REPLY);
-    });
-
-    await createTestBot().run('@Dobby 你好', inGroup);
-
-    expect(notionFetch.notionPost).toHaveBeenCalledTimes(postsWhenAsked);
-  });
-
-  it('does not wait for the USERS record of a first-time sender to be created', async () => {
-    const bot = createTestBot();
-    // The sender lookup answers "nobody"; anything Notion is asked after that never comes back.
-    vi.mocked(notionFetch.notionPost)
-      .mockReset()
-      .mockResolvedValueOnce({ results: [], has_more: false })
-      .mockReturnValue(new Promise(() => {}));
-
-    const replies = await bot.run('@Dobby 你好', { userId: 'user-new', groupId: GROUP });
-
-    expect(texts(replies)).toEqual([AI_REPLY]);
   });
 });
