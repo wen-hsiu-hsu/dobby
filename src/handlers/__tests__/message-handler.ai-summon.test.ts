@@ -6,9 +6,14 @@ import { resetLimits } from '../../services/ai/limits.js';
 import { callAi, type AiResult } from '../../services/ai/workers-ai-client.js';
 import { ALICE, BOB, seedMembers, useTestDatabase } from '../../test-utils/database.js';
 import { query } from '../../services/db/pool.js';
+import { trackUser } from '../../services/user-management.js';
 
 vi.mock('../../config/line.js');
 vi.mock('../../services/ai/workers-ai-client.js');
+vi.mock('../../services/user-management.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/user-management.js')>();
+  return { ...actual, trackUser: vi.fn(actual.trackUser) };
+});
 
 useTestDatabase();
 beforeEach(() => seedMembers(ALICE, BOB));
@@ -157,5 +162,14 @@ describe('summoning Dobby in an AI group', () => {
 
     expect(replies).toEqual([]);
     expect(callAi).not.toHaveBeenCalled();
+  });
+
+  it('does not wait for the member row of a first-time sender to be created', async () => {
+    // 召喚不是指令：新成員的追蹤要是被 await，AI 回覆會卡在這裡。
+    vi.mocked(trackUser).mockReturnValueOnce(new Promise(() => {}));
+
+    const replies = await createTestBot().run('@Dobby 你好', { userId: 'user-new', groupId: GROUP });
+
+    expect(texts(replies)).toEqual([AI_REPLY]);
   });
 });

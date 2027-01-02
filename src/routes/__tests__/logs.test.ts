@@ -577,19 +577,6 @@ describe('createLogsRouter', () => {
       expect(text).toContain('來自: registration');
     });
 
-    it('keeps the old backend-call fallback for log files written before the summary line existed', async () => {
-      vi.mocked(readRecentLogs).mockResolvedValueOnce([
-        { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 0), type: 'message', sourceType: 'group', reqId: 'req-old-info', msg: 'Processing event' },
-        ...usersLookup('req-old-info', 1),
-      ]);
-
-      const { text } = await getLogsText({ reqId: 'req-old-info' });
-
-      expect(text).toContain('類型: 指令');
-      expect(text).toContain('狀態: 警告');
-      expect(text).toContain('來自: （未知，需要 LOG_LEVEL=debug）');
-    });
-
     it('treats messages ignored by message-handler (no userId / not text) as 對話/完成', async () => {
       const entries = [
         { level: 30, time: Date.UTC(2024, 0, 1, 0, 0, 0), type: 'message', sourceType: 'group', reqId: 'req-no-uid', msg: 'Processing event' },

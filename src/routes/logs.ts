@@ -473,11 +473,7 @@ function aiResponderEntry(group: FlowGroup): LogEntry | undefined {
  * 下也分得出來。被 `message-handler.ts` 直接略過的非文字訊息、沒有 userId 的
  * 訊息不會有這行，算對話（沒有指令被處理，也不該被標成「指令沒回覆」的警告）。
  *
- * 以下兩層只給加這行之前寫下的舊 log 檔用：先看 debug 層的
- * `Routing command`/`Auto-reply lookup`；再沒有就退而用「這個流程有沒有
- * 後端呼叫」猜。這個猜法在 info 下並不準——寫下那些舊 log 時 `message-handler.ts`
- * 對每則文字訊息都會查一次使用者，閒聊也有後端呼叫，所以舊的 info log 檔裡
- * 文字訊息幾乎都會被判成指令。
+ * 加這行之前寫下的舊 log 檔改看 debug 層的 `Routing command`，沒有就算對話。
  */
 function groupKind(group: FlowGroup): EventKind {
   if (!group.start) return 'schedule';
@@ -494,10 +490,6 @@ function groupKind(group: FlowGroup): EventKind {
     if (flat.some((e) => e.msg === 'Routing command' || e.msg === 'Message looks like command but failed to parse')) {
       return 'command';
     }
-    // 舊 log 檔的對話行（自動回覆移除前寫的）。
-    if (flat.some((e) => e.msg === 'Auto-reply lookup' || e.msg === 'Skipping auto-reply for admin')) return 'chat';
-    // 舊 log 檔（沒有 `Message classified`）在 info 下的最後手段，見上方說明。
-    return group.steps.length > 0 ? 'command' : 'chat';
   }
   return 'chat';
 }
@@ -953,7 +945,6 @@ function callStepTimeline(row: BackendCallRow): TimelineStep {
   let note = '';
   let noteTone: 'warn' | 'error' | undefined;
   if (row.error) {
-    const status = row.error['status'];
     note = `${CALL_LABEL}失敗`;
     noteTone = 'error';
   } else if (!row.response) {

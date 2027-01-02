@@ -11,7 +11,7 @@ bot 已經不讀寫 Notion。這些資料庫只是匯入 Postgres 的來源（�
 **環境變數：** `NOTION_DB_USERS`（只有匯入腳本用）
 **Repository：** 無
 
-bot 已不讀寫這個資料庫：LINE 帳號和名冊在 Postgres 的 `members` 表，建立時機、名冊名規則和管理員怎麼連結帳號見 [members.md](../members.md)。這裡的頁面是匯入的來源：
+bot 已不讀寫這個資料庫：LINE 帳號和名冊在 Postgres 的 `members` 表，建立時機、名冊名規則和管理員怎麼連結帳號見 [members.md](../../members.md)。這裡的頁面是匯入的來源：
 
 | 欄位 | 匯入到 `members` |
 |------|------|
@@ -28,14 +28,14 @@ bot 已不讀寫這個資料庫：LINE 帳號和名冊在 Postgres 的 `members`
 
 **環境變數：** `NOTION_DB_PEOPLE`
 
-所有球員的名冊。bot 不讀，匯入腳本灌進 `members`（[members.md](../members.md)）。
+所有球員的名冊。bot 不讀，匯入腳本灌進 `members`（[members.md](../../members.md)）。
 
 | 欄位 | 用途 |
 |------|------|
 | `Name` | 球員姓名。匯入成 `members.name`。季租身分改看 Postgres 的 `season_members`；bot 只在寫請假時用同名找這個人的 Notion 頁面（P6 前的暫時做法） |
 | `報名季度` | Relation，季租承租紀錄 `報名人` 的反向欄位。bot 不讀 |
 | `📅 行事曆` | Relation，行事曆 `請假人` 的反向欄位。bot 不讀 |
-| `結清` | formula，`未繳季租` 是空的就是 true。管理員首頁的「未繳費名單」用它篩選。bot 不讀，`owe` 查 Postgres（[commands.md](../commands.md#查看欠費名單)） |
+| `結清` | formula，`未繳季租` 是空的就是 true。管理員首頁的「未繳費名單」用它篩選。bot 不讀，`owe` 查 Postgres（[commands.md](../../commands.md#查看欠費名單)） |
 | `未繳季租` | formula，`報名季度` 減掉 `已繳季租` 的差集，即「哪幾季還沒繳」。bot 不讀 |
 | `已繳季租` | rollup，`付款` → 收支明細的 `子項｜季租繳費`（show_original） |
 | `付款` | Relation，收支明細 `付款｜人` 的反向欄位。不出現在任何視圖，純粹給 `已繳季租` 用 |
@@ -71,7 +71,7 @@ bot 已不讀寫這個資料庫：LINE 帳號和名冊在 Postgres 的 `members`
 | `公告` | Relation，關聯至「所有公告」（雙向，對應所有公告的 `季度`）。bot 不讀，手動 |
 | `備註`、`合約` | 手動（rich_text、files），bot 不讀 |
 
-`findByName(季度名稱)` 依季度名稱查詢。跟某場活動有關的查詢（報名、請假、名額計算、週報、`next`）用 `getSeasonNameForDate(活動日)`；`participants`／`news` 講「這一季」，用 `getCurrentSeasonName()`。不能混用，見 [ADR 0008](../adr/0008-season-derived-from-event-date.md)。
+`findByName(季度名稱)` 依季度名稱查詢。跟某場活動有關的查詢（報名、請假、名額計算、週報、`next`）用 `getSeasonNameForDate(活動日)`；`participants`／`news` 講「這一季」，用 `getCurrentSeasonName()`。不能混用，見 [ADR 0008](../../adr/0008-season-derived-from-event-date.md)。
 
 ---
 
@@ -86,13 +86,13 @@ bot 已不讀寫這個資料庫：LINE 帳號和名冊在 Postgres 的 `members`
 | `時間` | 活動日期（通常是週六），報名系統以此欄位查詢當週活動。⚠️ 不要跟 `名稱`（title 欄位，內容通常也是日期字串）搞混，查詢用的是 `時間` |
 | `請假人` | Relation，關聯至「人員清單」（雙向，對應人員清單的 `📅 行事曆`），記錄本週請假的季租球員。⚠️ Notion 頁面上的 relation 只給前 25 筆 |
 | `零打` | Multi-select，記錄本週補位名單（guest 名稱字串） |
-| `類型` | 若為「打球暫停」，這週當成不打球（匯入成 `activities.type`，行為見 [registration.md](../registration.md#請假邏輯)） |
+| `類型` | 若為「打球暫停」，這週當成不打球（匯入成 `activities.type`，行為見 [registration.md](../../registration.md#請假邏輯)） |
 | `名稱` | title，內容通常是日期字串。bot 不讀，但這是管理員看月曆視圖的主欄位 |
 | `詳細內容` | 手動備註，bot 不讀；月曆視圖會顯示 |
 | `季度` | Relation，季租承租紀錄 `打球日` 的反向欄位（每頁限 1 季）。匯入腳本用它決定活動的季 |
-| `場地數` | 本週場地數，匯入成 `activities.courts`（留空用季預設，見 [ADR 0007](../adr/0007-calendar-courts-fallback-in-one-place.md)） |
+| `場地數` | 本週場地數，匯入成 `activities.courts`（留空用季預設，見 [ADR 0007](../../adr/0007-calendar-courts-fallback-in-one-place.md)） |
 
-`零打` 欄位的命名規則見 [registration.md](../registration.md#guest-命名規則)。
+`零打` 欄位的命名規則見 [registration.md](../../registration.md#guest-命名規則)。
 
 ---
 
@@ -101,7 +101,7 @@ bot 已不讀寫這個資料庫：LINE 帳號和名冊在 Postgres 的 `members`
 **環境變數：** `NOTION_DB_ANNOUNCEMENT`（只有匯入腳本用）
 **Repository：** 無
 
-bot 已不讀這個資料庫：公告內文和付款方式在 Postgres，格式、用途和 placeholder 見 [announcements.md](../announcements.md)。這裡的頁面是匯入的來源，依頁面標題（`Name`）對應：`NEWS_TEMPLATE`、`NEW_SEASON`、`INTRODUCE`、`WELCOME_MESSAGE` 匯成同名的公告；`PAYMENT_V2` 第一個有開標題列、含 `名稱` 欄的表格匯成 `payment_methods`，表格以外的文字匯成 `PAYMENT_V2` 公告。舊的 `PAYMENT` 頁面不搬。`Date`、`季度`（對應季租的 `公告`）兩個欄位沒在用。
+bot 已不讀這個資料庫：公告內文和付款方式在 Postgres，格式、用途和 placeholder 見 [announcements.md](../../announcements.md)。這裡的頁面是匯入的來源，依頁面標題（`Name`）對應：`NEWS_TEMPLATE`、`NEW_SEASON`、`INTRODUCE`、`WELCOME_MESSAGE` 匯成同名的公告；`PAYMENT_V2` 第一個有開標題列、含 `名稱` 欄的表格匯成 `payment_methods`，表格以外的文字匯成 `PAYMENT_V2` 公告。舊的 `PAYMENT` 頁面不搬。`Date`、`季度`（對應季租的 `公告`）兩個欄位沒在用。
 
 ---
 

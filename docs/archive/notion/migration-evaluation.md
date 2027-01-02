@@ -1,6 +1,6 @@
 # 換掉 Notion 的評估
 
-> **狀態：方向已定（2026-12-30），spike 通過（12-31），在 `migration/hetzner` 分支實裝中。** 2026-12-27 清查、12-30 跟使用者逐題定案。決策紀錄見 [ADR 0026](../adr/0026-postgres-filament-on-hetzner.md)，這份不改成決策紀錄。12-27 版傾向 Grist／NocoDB，已推翻，舊內容見 git 歷史。
+> **狀態：方向已定（2026-12-30），spike 通過（12-31），在 `migration/hetzner` 分支實裝中。** 2026-12-27 清查、12-30 跟使用者逐題定案。決策紀錄見 [ADR 0026](../../adr/0026-postgres-filament-on-hetzner.md)，這份不改成決策紀錄。12-27 版傾向 Grist／NocoDB，已推翻，舊內容見 git 歷史。
 
 目標：把 dobby 的資料從 Notion 搬到自己管的資料庫，管理員用網頁後台手動改資料，bot 直接讀寫同一個資料庫。
 
@@ -117,7 +117,7 @@ dobby 整套（bot、Filament、Postgres）估計約 300 MiB（推論）。Caddy
   - 雙向 relation 的反向欄位，例如人員清單的 `報名季度`、`📅 行事曆`、`付款`、`USER`，以及行事曆的 `季度`：在 SQL 裡用外鍵或中介表表示，不需要兩邊各一欄。
   - 收支 `付款 - 人 / 明細`：把兩欄合併顯示的公式，後台查詢時處理就好。
   - 只為了繞過 Notion 才有的程式，例如 `reverse-relation-query.ts`、`paginated-relation.ts`（25 筆 relation 截斷），換掉後可以刪。
-- **`零打` 要改模型。** 現在是 multi_select，選項已累積 94 個，靠「名稱唯一」去重（[ADR 0004](../adr/0004-guest-name-must-be-globally-unique.md)），裡面還混著幾個 `U` 開頭的 LINE userId 格式值（查不到顯示名稱時寫進去的）。改成「零打報名」表（活動 × 來賓姓名，一列一人）。
+- **`零打` 要改模型。** 現在是 multi_select，選項已累積 94 個，靠「名稱唯一」去重（[ADR 0004](../../adr/0004-guest-name-must-be-globally-unique.md)），裡面還混著幾個 `U` 開頭的 LINE userId 格式值（查不到顯示名稱時寫進去的）。改成「零打報名」表（活動 × 來賓姓名，一列一人）。
 - **`withMutex` 可能可以拿掉。** bot 有了 transaction 就不一定需要它（推論，spike 時確認）。
 - **測試要大改。** 測試檔、`src/test-utils/fixtures/`、`createTestBot` 的斷言都是照 Notion 的回應形狀寫的，這是遷移成本最大的一塊。
 - **`withPurpose` 和 `/logs` 的 Notion 事件**要改名，或改成泛用的「資料庫呼叫」。
@@ -127,7 +127,7 @@ dobby 整套（bot、Filament、Postgres）估計約 300 MiB（推論）。Caddy
 
 ## 6. schema 定案
 
-`收支明細` 整張搬、`零打` 改獨立表、行事曆 `名稱` 刪除，三題由使用者 2026-12-31 定案。各表欄位和算出來的值寫在遷移計畫的「資料形狀」（`~/.claude/plans/postgres-migration/PLAN.md`，不在 repo 內）；實際的 schema 以 [`db/schema.sql`](../../db/schema.sql) 為準。
+`收支明細` 整張搬、`零打` 改獨立表、行事曆 `名稱` 刪除，三題由使用者 2026-12-31 定案。各表欄位和算出來的值寫在遷移計畫的「資料形狀」（`~/.claude/plans/postgres-migration/PLAN.md`，不在 repo 內）；實際的 schema 以 [`db/schema.sql`](../../../db/schema.sql) 為準。
 
 跟遷移無關、這次清查發現的 Notion 整理事項：
 

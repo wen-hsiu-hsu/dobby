@@ -21,14 +21,12 @@ npm run dev
 
 服務在 `http://localhost:3000` 啟動。
 
-**本機的資料庫是正式資料的副本**：本機 `db` 的內容是最近一次匯入的正式資料（見下方「資料庫與後台」），本機測報名、請假只會寫進這份副本，不會影響正式環境。自己建的測試資料測完要刪掉，別人接著用這份副本時才不會看到。
+**本機的資料庫是正式資料的副本**：本機 `db` 的內容是最近一次匯入的正式資料（見下方「資料庫與後台」），本機測報名、請假和成員記錄（[`members`](members.md)）只會寫進這份副本，不會影響正式環境。自己建的測試資料測完要刪掉，別人接著用這份副本時才不會看到。
 
 **本機 `.env` 一律用測試 LINE channel 和測試群組 ID，不要放正式 channel 的值**，有兩個原因：
 
 - 本機啟動時一樣會開排程（`src/index.ts` 的 `startWeeklyPush()`／`startDisplayNameUpdate()` 不看 `NODE_ENV`）。如果本機剛好在週日 09:00 開著，`DOBBY_GROUP_IDS` 又是正式群組，正式群組會收到第二份週報，也會多用掉正式 channel 的 push 額度。
 - 一個 channel 只能設一個 Webhook URL，拿正式 channel 接 ngrok 會把正式 bot 的流量整個搶走。
-
-報名、請假和成員記錄（[`members`](members.md)）都寫在本機的 Postgres，不會動到正式資料。
 
 ## 用 Docker + ngrok 本地開發（固定網址接真實 LINE）
 
@@ -70,7 +68,7 @@ Flex 卡片的圖片在本機開發時一樣讀正式的 GitHub Pages（`src/con
 
 ## 資料庫與後台
 
-`migration/hetzner` 分支把資料搬到 Postgres，後台是 `admin/` 的 Laravel＋Filament（[ADR 0026](adr/0026-postgres-filament-on-hetzner.md)）。schema 由 `admin/database/migrations/` 管，bot 不改 schema；`db/schema.sql` 是它的 dump，給不裝 PHP 的地方建表用。本機不用裝 PHP 或 psql，全部在 docker 裡跑。bot 讀寫的資料都在這個資料庫（[architecture.md](architecture.md#postgres-資料層)）。切換前把 Notion 的正式資料匯進來並對帳，見 [`scripts/migrate-from-notion/README.md`](../scripts/migrate-from-notion/README.md)。
+資料存在 Postgres，後台是 `admin/` 的 Laravel＋Filament（[ADR 0026](adr/0026-postgres-filament-on-hetzner.md)）。schema 由 `admin/database/migrations/` 管，bot 不改 schema；`db/schema.sql` 是它的 dump，給不裝 PHP 的地方建表用。本機不用裝 PHP 或 psql，全部在 docker 裡跑。bot 讀寫的資料都在這個資料庫（[architecture.md](architecture.md#postgres-資料層)）。切換前把 Notion 的正式資料匯進來並對帳，見 [`scripts/migrate-from-notion/README.md`](../scripts/migrate-from-notion/README.md)。
 
 第一次（在 repo 根目錄）：
 
