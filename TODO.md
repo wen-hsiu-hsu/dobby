@@ -12,8 +12,8 @@
 >
 > **Flex 卡共通檢查**（下面每個 Flex 項目都要看，各項只列額外重點）：iOS、Android、電腦版各看一次；標題照片與徽章／按鈕圖示正常顯示；按鈕送出的指令文字正確、bot 有照該指令回覆；推播通知和 `/logs` 顯示的是 altText 純文字（不是卡片 JSON 或空白）。所用圖示 2026-10-05 已確認 `https://wen-hsiu-hsu.github.io/dobby/flex/` 全部回 200。
 
-- [ ] 後台（`migration/hetzner`）的零打、請假名單跟 `@Dobby` 回覆一致：bot 已讀寫 Postgres，可以對照了。真手機操作已在 2026-12-31 測過
-- [ ] 後台（`migration/hetzner`）的未繳名單跟 `@Dobby owe` 一致：要等 bot 改讀 Postgres（計畫的 P5）。P5 的欠費查詢要拿 `db/fixtures/owe-cases.sql` 跑，名字跟 `owe-cases.expected.json` 一樣
+- [ ] 後台（`hetzner` 分支）的零打、請假名單跟 `@Dobby` 回覆一致：bot 已讀寫 Postgres，可以對照了。真手機操作已在 2026-12-31 測過
+- [ ] 後台（`hetzner` 分支）的未繳名單跟 `@Dobby owe` 一致：要等 bot 改讀 Postgres（計畫的 P5）。P5 的欠費查詢要拿 `db/fixtures/owe-cases.sql` 跑，名字跟 `owe-cases.expected.json` 一樣
 - [ ] 全形 `＋`/`－` 符號 —— 程式碼已支援（`normalizeFullWidth()`），實際傳一次 `@Dobby ＋1` 驗證即可，不用改 code
 - [ ] 第一次正式 `display-name-update`（2026-09-28 週一 04:00）—— 到 `/logs` 排程分頁確認有跑完、更新筆數合理。USERS `groups` 殘留測試群組 ID 造成的 404 是預期的（見 `docs/overview.md`「從 n8n 遷移」）；2026-09-29 已清掉無關群組 ID，之後應少很多
 - [ ] AI 群組近況與假日（[`docs/ai.md`](docs/ai.md#群組近況與假日)）部署後（需 `AI_ENABLED=true`），到 `/logs` 排程分頁確認：`AI group status refresh complete` 的名額、請假人數跟 `@Dobby next` 的卡片一致；`AI holiday refresh complete` 有出現（Pi 連得到假日 API）；群組近況連續幾張折疊成「AI 群組近況重讀 × N」。再到群組問一次「Dobby 這週還有名額嗎」看回答
